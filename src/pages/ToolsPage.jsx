@@ -5,6 +5,7 @@ import K8sSizingCalculator from "../components/tools/K8sSizingCalculator";
 import K8sPolicyGenerator from "../components/tools/K8sPolicyGenerator";
 import GhaSecureGenerator from "../components/tools/GhaSecureGenerator";
 import IamPolicyGenerator from "../components/tools/IamPolicyGenerator";
+import AwsHiddenCosts from "../components/tools/AwsHiddenCosts";
 import { useLanguage } from "../i18n/LanguageContext";
 import useDocumentMeta from "../hooks/useDocumentMeta";
 import toolsData from "../data/tools";
@@ -17,6 +18,7 @@ const COMPONENTS = {
   "k8s-policies": K8sPolicyGenerator,
   "gha-secure": GhaSecureGenerator,
   "iam-least-privilege": IamPolicyGenerator,
+  "aws-hidden-costs": AwsHiddenCosts,
 };
 
 const TOOLS = toolsData

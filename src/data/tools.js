@@ -9,6 +9,7 @@ const tools = [
   { id: "k8s-policies", key: "policies", path: "/tools/k8s-policies" },
   { id: "gha-secure", key: "gha", path: "/tools/gha-secure" },
   { id: "iam-least-privilege", key: "iam", path: "/tools/iam-least-privilege" },
+  { id: "aws-hidden-costs", key: "awsCosts", path: "/tools/aws-hidden-costs" },
 ];
 
 export default tools;
