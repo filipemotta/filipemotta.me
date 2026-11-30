@@ -138,13 +138,17 @@ export function Toggle({ id, checked, onChange, label, hint, disabled = false })
         aria-checked={checked}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors ${
+        className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0 transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ink ${
           checked ? "bg-accent" : "bg-white/20"
         } ${disabled ? "cursor-not-allowed" : "cursor-pointer"}`}
       >
+        {/* Explicit left inset: without it the knob's static position follows the
+            button's text-align:center and the translate pushes it out of the track.
+            Travel = track 44px - knob 20px - 2 * 2px inset = 20px (translate-x-5). */}
         <span
-          className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
-            checked ? "translate-x-[22px]" : "translate-x-0.5"
+          aria-hidden="true"
+          className={`pointer-events-none absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform motion-reduce:transition-none ${
+            checked ? "translate-x-5" : "translate-x-0"
           }`}
         />
       </button>
