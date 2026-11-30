@@ -1,6 +1,21 @@
 import { useMemo, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { useLanguage } from "../../i18n/LanguageContext";
-import { AWS_IDENTITIES, AWS_SERVICES, CLOUDS, DEFAULT_CONFIG, GCP_IDENTITIES, GCP_SERVICES, GITHUB_SUBJECTS, SERVICES, generateIam, newGrant } from "../../utils/iamPolicy";
+import {
+  AWS_IDENTITIES,
+  AWS_SERVICES,
+  CLOUDS,
+  DEFAULT_CONFIG,
+  GCP_IDENTITIES,
+  GCP_SERVICES,
+  GITHUB_SUBJECTS,
+  GITHUB_SUBJECT_WORKFLOW,
+  SERVICES,
+  configFromQuery,
+  generateIam,
+  mergeConfig,
+  newGrant,
+} from "../../utils/iamPolicy";
 import CodeTabs from "./CodeTabs";
 import { Badge, Banner, Field, Panel, Segmented, Stat, Toggle, inputClass } from "./ui";
 
@@ -10,12 +25,16 @@ const STATE_STYLE = {
   na: { icon: "—", text: "text-slate-400", ring: "bg-white/[0.02] ring-white/[0.10]", badge: "accent" },
 };
 // Warnings that explain a deliberate design choice rather than a problem.
-const INFO_WARNINGS = new Set(["resourceStarEcr", "cloudsqlProject", "gcpDirectPrincipal"]);
+const INFO_WARNINGS = new Set(["resourceStarEcr", "cloudsqlProject", "gkeProject", "eksRbac", "gcpDirectPrincipal"]);
 
 export default function IamPolicyGenerator() {
   const { t } = useLanguage();
   const k = (key) => t(`tools.iam.${key}`);
-  const [s, setS] = useState(DEFAULT_CONFIG);
+  const { search } = useLocation();
+  // Optional hand-off from /tools/gha-secure (?v=1&from=gha&...). Without it the defaults apply unchanged.
+  const [prefill] = useState(() => configFromQuery(search));
+  const fromGha = Object.keys(prefill).length > 0;
+  const [s, setS] = useState(() => (fromGha ? mergeConfig(DEFAULT_CONFIG, prefill) : DEFAULT_CONFIG));
   const [addService, setAddService] = useState("s3");
 
   const set = (key) => (value) => setS((prev) => ({ ...prev, [key]: value }));
@@ -37,6 +56,28 @@ export default function IamPolicyGenerator() {
 
   const needsK8s = (out.usesAws && (cfg.awsIdentity === "irsa" || cfg.awsIdentity === "podIdentity")) || (out.usesGcp && cfg.gcpIdentity === "gkeWif");
   const needsGithub = (out.usesAws && cfg.awsIdentity === "githubOidc") || (out.usesGcp && cfg.gcpIdentity === "githubWif");
+  const hasWorkflowSubjects = cfg.github.awsSubjects.length > 0 || cfg.github.gcpRefs.length > 0;
+  const subjectOptions = [...GITHUB_SUBJECTS, ...(hasWorkflowSubjects ? [GITHUB_SUBJECT_WORKFLOW] : [])];
+  const workflowAwsSubs = out.usesAws && cfg.awsIdentity === "githubOidc" ? (cfg.github.awsSubjects.length ? cfg.github.awsSubjects : cfg.github.gcpRefs.map((r) => `ref:${r}`)) : [];
+  const workflowGcpRefs =
+    out.usesGcp && cfg.gcpIdentity === "githubWif"
+      ? cfg.github.gcpRefs.length
+        ? cfg.github.gcpRefs
+        : cfg.github.awsSubjects.filter((x) => x.startsWith("ref:")).map((x) => x.slice(4))
+      : [];
+  const codeList = (label, items) =>
+    items.length > 0 && (
+      <div>
+        <p className="mb-2 text-[15px] font-medium text-slate-100">{label}</p>
+        <ul className="flex flex-wrap gap-2">
+          {items.map((item) => (
+            <li key={item} className="rounded-md bg-white/[0.05] px-2 py-1 font-mono text-[13px] text-slate-200 ring-1 ring-white/[0.12]">
+              {item}
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
 
   const textInput = (id, value, onChange, placeholder) => (
     <input id={id} className={inputClass} value={value ?? ""} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} spellCheck={false} autoComplete="off" />
@@ -63,6 +104,15 @@ export default function IamPolicyGenerator() {
 
   return (
     <div className="space-y-6">
+      {fromGha && (
+        <Banner tone="signal" title={k("handoff.title")}>
+          {k("handoff.body")}{" "}
+          <Link to="/tools/gha-secure" className="text-signal underline decoration-signal/40 underline-offset-4 hover:decoration-signal">
+            {k("handoff.back")}
+          </Link>
+        </Banner>
+      )}
+
       {/* 01 Cloud & workload identity */}
       <Panel eyebrow={k("identity.eyebrow")} title={k("identity.title")} description={k("identity.description")}>
         <div className="grid gap-6 lg:grid-cols-2">
@@ -145,13 +195,21 @@ export default function IamPolicyGenerator() {
                       label={k("ids.github.subjectType")}
                       value={cfg.github.subjectType}
                       onChange={setIn("github", "subjectType")}
-                      options={GITHUB_SUBJECTS.map((v) => ({ value: v, label: k(`ids.github.subjects.${v}`) }))}
+                      options={subjectOptions.map((v) => ({ value: v, label: k(`ids.github.subjects.${v}`) }))}
                     />
                   </Field>
                 </div>
-                {cfg.github.subjectType === "branch"
-                  ? field("iam-gh-branch", k("ids.github.branch"), s.github.branch, setIn("github", "branch"), "main", err("github.branch"))
-                  : field("iam-gh-env", k("ids.github.environment"), s.github.environment, setIn("github", "environment"), "production", err("github.environment"))}
+                {cfg.github.subjectType === GITHUB_SUBJECT_WORKFLOW ? (
+                  <div className="space-y-4 sm:col-span-2">
+                    {codeList(k("ids.github.workflowAws"), workflowAwsSubs.map((x) => `repo:${cfg.github.owner}/${cfg.github.repo}:${x}`))}
+                    {codeList(k("ids.github.workflowGcp"), workflowGcpRefs)}
+                    <p className="text-sm leading-relaxed text-slate-400">{k("ids.github.workflowHint")}</p>
+                  </div>
+                ) : cfg.github.subjectType === "branch" ? (
+                  field("iam-gh-branch", k("ids.github.branch"), s.github.branch, setIn("github", "branch"), "main", err("github.branch"))
+                ) : (
+                  field("iam-gh-env", k("ids.github.environment"), s.github.environment, setIn("github", "environment"), "production", err("github.environment"))
+                )}
               </div>
             </div>
           )}
@@ -192,6 +250,16 @@ export default function IamPolicyGenerator() {
                   {field(`iam-grant-${g.id}-res`, resourceLabel(normalized), g.resource, (v) => setGrant(g.id, { resource: v }), svc.resource, err(`grant.${g.id}.resource`), k(`grants.hint.${g.service}`))}
                   {svc.extra === "prefix" &&
                     field(`iam-grant-${g.id}-prefix`, k("grants.prefixLabel"), g.prefix, (v) => setGrant(g.id, { prefix: v }), "reports/", err(`grant.${g.id}.prefix`), k(`grants.prefixHint.${g.service}`))}
+                  {svc.extra === "namespaces" &&
+                    field(
+                      `iam-grant-${g.id}-ns`,
+                      k("grants.namespacesLabel"),
+                      Array.isArray(g.namespaces) ? g.namespaces.join(", ") : g.namespaces,
+                      (v) => setGrant(g.id, { namespaces: v }),
+                      "staging, production",
+                      err(`grant.${g.id}.namespaces`),
+                      k("grants.namespacesHint")
+                    )}
                   {svc.extra === "indexes" && (
                     <div className="pt-1 lg:pt-8">
                       <Toggle id={`iam-grant-${g.id}-idx`} checked={Boolean(g.indexes)} onChange={(v) => setGrant(g.id, { indexes: v })} label={k("grants.indexesLabel")} hint={k("grants.indexesHint")} />

@@ -10,6 +10,8 @@ export const CLOUDS = ["aws", "gcp", "both"];
 export const AWS_IDENTITIES = ["irsa", "podIdentity", "githubOidc", "ec2", "lambda"];
 export const GCP_IDENTITIES = ["gkeWif", "githubWif"];
 export const GITHUB_SUBJECTS = ["branch", "environment"];
+/** Extra subject mode: an explicit list of OIDC subjects (set by the GitHub Actions generator hand-off). */
+export const GITHUB_SUBJECT_WORKFLOW = "workflow";
 
 /**
  * Every IAM action the generator can emit, per service and access level.
@@ -43,6 +45,8 @@ export const AWS_ACTIONS = {
     push: ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:CompleteLayerUpload", "ecr:InitiateLayerUpload", "ecr:PutImage", "ecr:UploadLayerPart"],
   },
   logs: { write: ["logs:CreateLogStream", "logs:PutLogEvents"] },
+  // Only what `aws eks update-kubeconfig` needs. Kubernetes permissions come from an EKS access entry or RBAC, not IAM.
+  eks: { describe: ["eks:DescribeCluster"] },
 };
 
 export const ACTION_ALLOWLIST = new Set(Object.values(AWS_ACTIONS).flatMap((levels) => Object.values(levels).flat()));
@@ -58,8 +62,17 @@ export const GCP_ROLES = {
   artifactregistry: { reader: "roles/artifactregistry.reader", writer: "roles/artifactregistry.writer" },
   cloudsql: { client: "roles/cloudsql.client" },
   bigquery: { dataViewer: "roles/bigquery.dataViewer", dataEditor: "roles/bigquery.dataEditor" },
+  gke: { developer: "roles/container.developer" },
 };
 export const GCP_ROLE_ALLOWLIST = new Set([...Object.values(GCP_ROLES).flatMap((r) => Object.values(r)), "roles/iam.workloadIdentityUser"]);
+
+/**
+ * The only GCP grants bound on the project instead of a resource, and why:
+ * - cloudsql: Cloud SQL has no instance-level IAM policy; narrowed to one instance by an IAM Condition.
+ * - gke: GKE IAM roles can only be granted on the project (there is no per-cluster IAM resource), and no
+ *   IAM Condition narrows them to one cluster. Narrow further with Kubernetes RBAC inside the cluster.
+ */
+export const GCP_PROJECT_LEVEL_EXCEPTIONS = { cloudsql: "roles/cloudsql.client", gke: "roles/container.developer" };
 
 /** Service catalog: cloud, access levels, default resource, and the extra field (if any) each grant supports. */
 export const SERVICES = {
@@ -72,12 +85,14 @@ export const SERVICES = {
   kms: { cloud: "aws", levels: ["decrypt", "encrypt"], resource: "1234abcd-12ab-34cd-56ef-1234567890ab" },
   ecr: { cloud: "aws", levels: ["pull", "push"], resource: "my-app" },
   logs: { cloud: "aws", levels: ["write"], resource: "/my-app/app" },
+  eks: { cloud: "aws", levels: ["describe"], resource: "my-cluster", extra: "namespaces" },
   gcs: { cloud: "gcp", levels: ["objectViewer", "objectCreator", "objectAdmin"], resource: "my-app-assets", extra: "prefix" },
   pubsub: { cloud: "gcp", levels: ["publisher", "subscriber"], resource: "orders" },
   secretmanager: { cloud: "gcp", levels: ["secretAccessor"], resource: "db-password" },
   artifactregistry: { cloud: "gcp", levels: ["reader", "writer"], resource: "containers" },
   cloudsql: { cloud: "gcp", levels: ["client"], resource: "orders-db" },
   bigquery: { cloud: "gcp", levels: ["dataViewer", "dataEditor"], resource: "analytics" },
+  gke: { cloud: "gcp", levels: ["developer"], resource: "my-gke-cluster" },
 };
 export const AWS_SERVICES = Object.keys(SERVICES).filter((s) => SERVICES[s].cloud === "aws");
 export const GCP_SERVICES = Object.keys(SERVICES).filter((s) => SERVICES[s].cloud === "gcp");
@@ -98,6 +113,8 @@ const RESOURCE_RX = {
   artifactregistry: /^[a-z][a-z0-9-]{0,62}$/,
   cloudsql: /^[a-z][a-z0-9-]{0,97}$/,
   bigquery: /^[A-Za-z0-9_]{1,1024}$/,
+  eks: /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/,
+  gke: /^[a-z](?:[-a-z0-9]{0,38}[a-z0-9])?$/,
 };
 const PREFIX_RX = /^[A-Za-z0-9!_.'()/-]{0,512}$/;
 
@@ -159,8 +176,20 @@ const RX = {
   boundaryName: /^[\w+=,.@-]{1,128}$/,
 };
 
+// OIDC subjects (without the repo:OWNER/REPO: prefix) and refs accepted in "workflow" mode. Wildcards only as a trailing * on tags.
+const SUBJECT_RX = /^(?:ref:refs\/heads\/[A-Za-z0-9._/-]{1,255}|ref:refs\/tags\/[A-Za-z0-9._/-]{1,254}\*?|environment:[A-Za-z0-9_.-]{1,255})$/;
+const REF_RX = /^refs\/(?:heads\/[A-Za-z0-9._/-]{1,255}|tags\/[A-Za-z0-9._/-]{1,254}\*?)$/;
+const MAX_LIST = 10;
+
 const pick = (v, list, fallback) => (list.includes(v) ? v : fallback);
 const bool = (v, fallback) => (typeof v === "boolean" ? v : fallback);
+/** Array or comma-separated string -> trimmed, de-duplicated list. `bad` is true if any entry failed `re`. */
+function listOf(value, re) {
+  const raw = Array.isArray(value) ? value : String(value ?? "").split(",");
+  const items = [...new Set(raw.map((x) => String(x ?? "").trim()).filter(Boolean))];
+  const ok = items.filter((x) => re.test(x));
+  return { list: ok.slice(0, MAX_LIST), bad: ok.length !== items.length };
+}
 
 /** A fresh grant for the "Add grant" button. */
 export function newGrant(service, id) {
@@ -168,6 +197,7 @@ export function newGrant(service, id) {
   const g = { id, service: SERVICES[service] ? service : "s3", access: svc.levels[0], resource: svc.resource };
   if (svc.extra === "prefix") g.prefix = "";
   if (svc.extra === "indexes") g.indexes = false;
+  if (svc.extra === "namespaces") g.namespaces = "";
   return g;
 }
 
@@ -187,6 +217,11 @@ export function normalizeConfig(input = {}) {
   const gcp = { ...d.gcp, ...(input.gcp || {}) };
   const opt = { ...d.options, ...(input.options || {}) };
   const vpceRaw = String(opt.vpceId ?? "").trim();
+  const awsSubs = listOf(gh.awsSubjects, SUBJECT_RX);
+  const gcpRefs = listOf(gh.gcpRefs, REF_RX);
+  if (awsSubs.bad || gcpRefs.bad) invalid.push("github.subjects");
+  let subjectType = pick(gh.subjectType, [...GITHUB_SUBJECTS, GITHUB_SUBJECT_WORKFLOW], d.github.subjectType);
+  if (subjectType === GITHUB_SUBJECT_WORKFLOW && !awsSubs.list.length && !gcpRefs.list.length) subjectType = d.github.subjectType;
 
   const cfg = {
     cloud: pick(input.cloud, CLOUDS, d.cloud),
@@ -206,9 +241,11 @@ export function normalizeConfig(input = {}) {
     github: {
       owner: text("github.owner", gh.owner, RX.ghOwner, d.github.owner),
       repo: text("github.repo", gh.repo, RX.ghRepo, d.github.repo),
-      subjectType: pick(gh.subjectType, GITHUB_SUBJECTS, d.github.subjectType),
+      subjectType,
       branch: text("github.branch", gh.branch, RX.ghBranch, d.github.branch, (x) => x.replace(/^refs\/heads\//, "")),
       environment: text("github.environment", gh.environment, RX.ghEnv, d.github.environment),
+      awsSubjects: awsSubs.list,
+      gcpRefs: gcpRefs.list,
     },
     gcp: {
       projectId: text("gcp.projectId", gcp.projectId, RX.projectId, d.gcp.projectId),
@@ -257,6 +294,11 @@ export function normalizeConfig(input = {}) {
       }
     }
     if (svc.extra === "indexes") g.indexes = bool(raw.indexes, false);
+    if (svc.extra === "namespaces") {
+      const ns = listOf(raw.namespaces, RX.namespace);
+      if (ns.bad) invalid.push(`grant.${id}.namespaces`);
+      g.namespaces = ns.list;
+    }
     cfg.grants.push(g);
   });
 
@@ -300,6 +342,17 @@ export const githubSubject = (cfg) =>
   cfg.github.subjectType === "environment"
     ? `repo:${cfg.github.owner}/${cfg.github.repo}:environment:${cfg.github.environment}`
     : `repo:${cfg.github.owner}/${cfg.github.repo}:ref:refs/heads/${cfg.github.branch}`;
+
+const isWorkflow = (cfg) => cfg.github.subjectType === GITHUB_SUBJECT_WORKFLOW;
+/** Workflow mode: AWS subjects (fallback: the GCP refs). */
+const workflowAwsSubjects = (cfg) => (cfg.github.awsSubjects.length ? cfg.github.awsSubjects : cfg.github.gcpRefs.map((r) => `ref:${r}`));
+/** Workflow mode: GCP refs (fallback: the ref subjects of the AWS list). */
+const workflowGcpRefs = (cfg) =>
+  cfg.github.gcpRefs.length ? cfg.github.gcpRefs : cfg.github.awsSubjects.filter((s) => s.startsWith("ref:")).map((s) => s.slice(4));
+
+/** Every `sub` claim the AWS trust policy accepts. */
+export const githubSubjects = (cfg) =>
+  isWorkflow(cfg) ? workflowAwsSubjects(cfg).map((s) => `repo:${cfg.github.owner}/${cfg.github.repo}:${s}`) : [githubSubject(cfg)];
 
 /* ------------------------------------------------------------------ AWS identity policy */
 
@@ -351,6 +404,9 @@ function grantStatements(cfg, g) {
       break;
     case "logs":
       add(`LogsWrite${name}`, A.logs.write, `arn:aws:logs:${r}:${a}:log-group:${g.resource}:*`);
+      break;
+    case "eks":
+      add(`EksDescribe${name}`, A.eks.describe, `arn:aws:eks:${r}:${a}:cluster/${g.resource}`);
       break;
     default:
   }
@@ -430,23 +486,34 @@ export function awsTrustDoc(cfg) {
         Effect: "Allow",
         Principal: { Service: "pods.eks.amazonaws.com" },
         Action: ["sts:AssumeRole", "sts:TagSession"],
-        Condition: { StringEquals: { "aws:SourceAccount": acct }, ArnEquals: { "aws:SourceArn": arns.cluster } },
+        // EKS adds these session tags to every Pod Identity session (docs: pod-id-role, pod-id-abac),
+        // so the role is only usable from this cluster, namespace and ServiceAccount.
+        Condition: {
+          StringEquals: {
+            "aws:RequestTag/eks-cluster-arn": arns.cluster,
+            "aws:RequestTag/kubernetes-namespace": cfg.k8s.namespace,
+            "aws:RequestTag/kubernetes-service-account": cfg.k8s.serviceAccount,
+          },
+        },
       };
       break;
-    case "githubOidc":
+    case "githubOidc": {
+      const subs = githubSubjects(cfg);
+      const aud = { "token.actions.githubusercontent.com:aud": "sts.amazonaws.com" };
+      // Workflow mode keeps the list form (same as the GitHub Actions generator); wildcards (tags v*) need StringLike.
+      const subValue = isWorkflow(cfg) ? subs : subs[0];
+      const wildcard = subs.some((x) => x.includes("*"));
       st = {
         Sid: "GitHubActionsAssumeRoleWithWebIdentity",
         Effect: "Allow",
         Principal: { Federated: arns.ghProvider },
         Action: "sts:AssumeRoleWithWebIdentity",
-        Condition: {
-          StringEquals: {
-            "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-            "token.actions.githubusercontent.com:sub": githubSubject(cfg),
-          },
-        },
+        Condition: wildcard
+          ? { StringEquals: aud, StringLike: { "token.actions.githubusercontent.com:sub": subValue } }
+          : { StringEquals: { ...aud, "token.actions.githubusercontent.com:sub": subValue } },
       };
       break;
+    }
     case "ec2":
     case "lambda":
       st = {
@@ -526,6 +593,7 @@ function awsTerraform(cfg, statements, trust) {
   }
   if (id === "podIdentity") {
     t.push("", "# Binds the role to the ServiceAccount. Needs the eks-pod-identity-agent add-on on the cluster.");
+    t.push("# The trust policy only accepts sessions EKS tags with this cluster ARN, namespace and ServiceAccount.");
     t.push('resource "aws_eks_pod_identity_association" "workload" {');
     t.push(`  cluster_name    = ${q(cfg.aws.clusterName)}`);
     t.push(`  namespace       = ${q(cfg.k8s.namespace)}`);
@@ -533,6 +601,32 @@ function awsTerraform(cfg, statements, trust) {
     t.push("  role_arn        = aws_iam_role.workload.arn");
     t.push("}");
   }
+  cfg.grants
+    .filter((g) => g.service === "eks")
+    .forEach((g) => {
+      const n = tfName(g.resource);
+      t.push("", `# Kubernetes permissions on ${g.resource} do not come from IAM: eks:DescribeCluster only fetches the endpoint.`);
+      t.push("# Use an EKS access entry + access policy (or Kubernetes RBAC). The aws-auth ConfigMap is legacy.");
+      if (!g.namespaces.length) {
+        t.push("# Add namespaces to the EKS grant to generate an access entry scoped to them.");
+        return;
+      }
+      t.push(`resource "aws_eks_access_entry" ${q(n)} {`);
+      t.push(`  cluster_name  = ${q(g.resource)}`);
+      t.push("  principal_arn = aws_iam_role.workload.arn");
+      t.push("}", "");
+      t.push("# Edit rights only in these namespaces. Use AmazonEKSViewPolicy if the workload only reads.");
+      t.push(`resource "aws_eks_access_policy_association" ${q(n)} {`);
+      t.push(`  cluster_name  = ${q(g.resource)}`);
+      t.push("  principal_arn = aws_iam_role.workload.arn");
+      t.push('  policy_arn    = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSEditPolicy"');
+      t.push("  access_scope {");
+      t.push('    type       = "namespace"');
+      t.push(`    namespaces = [${g.namespaces.map(q).join(", ")}]`);
+      t.push("  }");
+      t.push(`  depends_on = [aws_eks_access_entry.${n}]`);
+      t.push("}");
+    });
   if (id === "ec2") {
     t.push("", 'resource "aws_iam_instance_profile" "workload" {');
     t.push(`  name = ${q(cfg.roleName)}`);
@@ -610,6 +704,10 @@ export function gcpBindings(cfg) {
         case "bigquery":
           b.level = "dataset";
           break;
+        case "gke":
+          // Documented exception: GKE roles exist only at project level (no per-cluster IAM, no IAM Condition for it).
+          b.level = "project";
+          break;
         case "cloudsql":
           // Cloud SQL has no instance-level IAM policy: bind on the project, narrowed to one instance by an IAM Condition.
           b.level = "project";
@@ -680,11 +778,23 @@ function gcpGcloud(cfg, bindings) {
         s.push(`gcloud artifacts repositories add-iam-policy-binding ${b.resource} --location=${b.location} --project=${P} \\\n  ${m}`);
         break;
       case "dataset":
-        s.push(`bq add-iam-policy-binding --member=${shq(b.member)} --role=${b.role} ${P}:${b.resource}`);
+        // The bq IAM-binding command is documented for tables/views only; datasets use SQL DCL (GRANT ... ON SCHEMA).
+        if (b.member.startsWith("serviceAccount:")) {
+          s.push(`# BigQuery dataset ${b.resource}: SQL DCL grant (the bq IAM-binding command only covers tables and views).`);
+          s.push(`bq query --use_legacy_sql=false \\\n  'GRANT \`${b.role}\` ON SCHEMA \`${P}\`.${b.resource} TO "${b.member}"'`);
+        } else {
+          s.push(`# BigQuery dataset ${b.resource}: grant ${b.role} to the federated principal with the`);
+          s.push("# google_bigquery_dataset_iam_member resource in the Terraform tab (no verified CLI form for principal:// members).");
+        }
         break;
       case "project":
-        s.push("# Cloud SQL has no instance-level IAM: project binding narrowed to one instance by an IAM Condition.");
-        s.push(`gcloud projects add-iam-policy-binding ${P} \\\n  ${m}${c}`);
+        if (b.service === "gke") {
+          s.push("# GKE roles only exist at project level (no per-cluster IAM). Narrow further with Kubernetes RBAC.");
+          s.push(`gcloud projects add-iam-policy-binding ${P} \\\n  ${m}`);
+        } else {
+          s.push("# Cloud SQL has no instance-level IAM: project binding narrowed to one instance by an IAM Condition.");
+          s.push(`gcloud projects add-iam-policy-binding ${P} \\\n  ${m}${c}`);
+        }
         break;
       default:
     }
@@ -698,6 +808,13 @@ function gcpGcloud(cfg, bindings) {
 
 function githubAttrCondition(cfg) {
   const repo = `${cfg.github.owner}/${cfg.github.repo}`;
+  if (isWorkflow(cfg)) {
+    // Same shape as the GitHub Actions generator: repository + the refs that reach the cloud.
+    const refs = workflowGcpRefs(cfg).map((r) => (r.endsWith("*") ? `assertion.ref.startsWith('${r.slice(0, -1)}')` : `assertion.ref == '${r}'`));
+    const envs = cfg.github.awsSubjects.filter((s) => s.startsWith("environment:")).map((s) => `assertion.environment == '${s.slice(12)}'`);
+    const parts = refs.length ? refs : envs;
+    return `assertion.repository == '${repo}' && ${parts.length > 1 ? `(${parts.join(" || ")})` : parts[0]}`;
+  }
   return cfg.github.subjectType === "environment"
     ? `assertion.repository == '${repo}' && assertion.environment == '${cfg.github.environment}'`
     : `assertion.repository == '${repo}' && assertion.ref == 'refs/heads/${cfg.github.branch}'`;
@@ -789,8 +906,13 @@ function gcpTerraform(cfg, bindings) {
         block("google_bigquery_dataset_iam_member", n, [PROJECT, ["dataset_id", q(b.resource)], ...tail]);
         break;
       case "project":
-        t.push("# Cloud SQL has no instance-level IAM: project binding narrowed to one instance by an IAM Condition.");
-        block("google_project_iam_member", n, [PROJECT, ...tail], b.condition);
+        if (b.service === "gke") {
+          t.push(`# GKE roles only exist at project level (no per-cluster IAM resource). Cluster: ${b.resource}. Narrow with Kubernetes RBAC.`);
+          block("google_project_iam_member", n, [PROJECT, ...tail]);
+        } else {
+          t.push("# Cloud SQL has no instance-level IAM: project binding narrowed to one instance by an IAM Condition.");
+          block("google_project_iam_member", n, [PROJECT, ...tail], b.condition);
+        }
         break;
       default:
     }
@@ -847,9 +969,105 @@ function warnings(cfg, statements, bindings) {
   if (aws && cfg.options.vpceId && !awsGrants.some((g) => g.service === "s3")) w.push("vpceNoS3");
   if (aws && cfg.options.vpceId && cfg.awsIdentity === "githubOidc" && awsGrants.some((g) => g.service === "s3")) w.push("vpceGithub");
   if (bindings.some((b) => b.level === "bucket" && b.condition && b.role !== "roles/storage.objectCreator")) w.push("gcsPrefixList");
-  if (bindings.some((b) => b.level === "project")) w.push("cloudsqlProject");
+  if (bindings.some((b) => b.service === "cloudsql")) w.push("cloudsqlProject");
+  if (bindings.some((b) => b.service === "gke")) w.push("gkeProject");
+  if (awsGrants.some((g) => g.service === "eks")) w.push("eksRbac");
   if (gcp && !cfg.gcp.useGsa && bindings.length) w.push("gcpDirectPrincipal");
   return w;
+}
+
+/* ------------------------------------------------------------------ hand-off from /tools/gha-secure */
+
+/**
+ * Query-string contract, version 1. Written by buildIamHandoff() in ghaSecure.js, read by configFromQuery().
+ *   v=1          contract version (anything else: the whole query is ignored)
+ *   from=gha     source marker (required)
+ *   c            cloud: aws | gcp | both
+ *   o, r         GitHub owner and repository
+ *   sub          AWS OIDC subjects without the "repo:OWNER/REPO:" prefix, comma-separated
+ *                (ref:refs/heads/main, ref:refs/tags/v*, environment:staging, environment:production)
+ *   ref          GitHub refs for the GCP WIF attribute condition, comma-separated (refs/heads/main, refs/tags/v*)
+ *   role         AWS IAM role name       acct   AWS account ID        reg   AWS region
+ *   cl           cluster name (EKS or GKE, follows the deploy target)
+ *   ecr          ECR repository          ns     EKS namespaces for the access entry, comma-separated
+ *   gp, gn, gr   GCP project ID, project number, region
+ *   pool, prov   Workload identity pool and provider IDs
+ *   gsa          Google service account ID (the part before @)
+ *   ar           Artifact Registry repository
+ *   g            grants, comma-separated: ecrPush, eksDescribe, garWriter, gkeDeveloper
+ * Every value is validated; anything unknown or invalid is dropped (defaults apply) and nothing throws.
+ */
+export const HANDOFF_VERSION = "1";
+export const HANDOFF_GRANTS = ["ecrPush", "eksDescribe", "garWriter", "gkeDeveloper"];
+const HANDOFF_GRANT_RX = new RegExp(`^(?:${HANDOFF_GRANTS.join("|")})$`);
+
+/** Parses a /tools/iam-least-privilege query string into a partial config. Empty object when absent or invalid. */
+export function configFromQuery(search) {
+  let p;
+  try {
+    p = search instanceof URLSearchParams ? search : new URLSearchParams(typeof search === "string" ? search : "");
+  } catch {
+    return {};
+  }
+  if (p.get("v") !== HANDOFF_VERSION || p.get("from") !== "gha") return {};
+  const get = (key, re) => {
+    const v = String(p.get(key) ?? "").trim();
+    return v && v.length <= 1024 && re.test(v) ? v : undefined;
+  };
+  const out = { awsIdentity: "githubOidc", gcpIdentity: "githubWif" };
+  const put = (group, key, value) => {
+    if (value === undefined) return;
+    if (group) out[group] = { ...(out[group] || {}), [key]: value };
+    else out[key] = value;
+  };
+  const cloud = p.get("c");
+  if (CLOUDS.includes(cloud)) out.cloud = cloud;
+  put(null, "roleName", get("role", RX.roleName));
+  put("aws", "accountId", get("acct", RX.accountId));
+  put("aws", "region", get("reg", RX.awsRegion));
+  put("aws", "clusterName", get("cl", RX.clusterName));
+  put("github", "owner", get("o", RX.ghOwner));
+  put("github", "repo", get("r", RX.ghRepo));
+  const subs = listOf(p.get("sub"), SUBJECT_RX).list;
+  const refs = listOf(p.get("ref"), REF_RX).list;
+  if (subs.length || refs.length) {
+    put("github", "subjectType", GITHUB_SUBJECT_WORKFLOW);
+    put("github", "awsSubjects", subs);
+    put("github", "gcpRefs", refs);
+    const branch = [...refs, ...subs.map((s) => s.replace(/^ref:/, ""))].find((r) => r.startsWith("refs/heads/"));
+    if (branch) put("github", "branch", branch.slice("refs/heads/".length));
+  }
+  put("gcp", "projectId", get("gp", RX.projectId));
+  put("gcp", "projectNumber", get("gn", RX.projectNumber));
+  put("gcp", "region", get("gr", RX.gcpRegion));
+  put("gcp", "pool", get("pool", RX.wifId));
+  put("gcp", "provider", get("prov", RX.wifId));
+  put("gcp", "clusterName", get("cl", RX.gkeCluster));
+  const gsa = get("gsa", RX.gsaName);
+  if (gsa) {
+    put("gcp", "useGsa", true);
+    put("gcp", "gsaName", gsa);
+  }
+  if (p.has("g")) {
+    const grants = [];
+    const add = (g) => grants.push({ id: grants.length + 1, ...g });
+    for (const name of listOf(p.get("g"), HANDOFF_GRANT_RX).list) {
+      if (name === "ecrPush") add({ service: "ecr", access: "push", resource: get("ecr", RESOURCE_RX.ecr) ?? SERVICES.ecr.resource });
+      if (name === "eksDescribe")
+        add({ service: "eks", access: "describe", resource: get("cl", RESOURCE_RX.eks) ?? SERVICES.eks.resource, namespaces: listOf(p.get("ns"), RX.namespace).list.join(", ") });
+      if (name === "garWriter") add({ service: "artifactregistry", access: "writer", resource: get("ar", RESOURCE_RX.artifactregistry) ?? SERVICES.artifactregistry.resource });
+      if (name === "gkeDeveloper") add({ service: "gke", access: "developer", resource: get("cl", RESOURCE_RX.gke) ?? SERVICES.gke.resource });
+    }
+    out.grants = grants;
+  }
+  return out;
+}
+
+/** Shallow-merges a partial config (e.g. from configFromQuery) over a full one, group by group. */
+export function mergeConfig(base, partial = {}) {
+  const out = { ...base, ...partial };
+  for (const key of ["aws", "k8s", "github", "gcp", "options"]) out[key] = { ...base[key], ...(partial[key] || {}) };
+  return out;
 }
 
 /* ------------------------------------------------------------------ entry */

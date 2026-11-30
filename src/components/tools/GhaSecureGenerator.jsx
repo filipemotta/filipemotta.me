@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { useLanguage } from "../../i18n/LanguageContext";
-import { DEFAULT_CONFIG, DEPLOY_METHODS, DEPLOY_TARGETS, ENVIRONMENTS, LANGUAGES, REGISTRIES, generateGha } from "../../utils/ghaSecure";
+import { DEFAULT_CONFIG, DEPLOY_METHODS, DEPLOY_TARGETS, ENVIRONMENTS, LANGUAGES, REGISTRIES, generateGha, iamHandoffUrl } from "../../utils/ghaSecure";
 import CodeTabs from "./CodeTabs";
 import { Badge, Banner, Field, Panel, Segmented, Stat, Toggle, inputClass } from "./ui";
 
@@ -35,6 +36,7 @@ export default function GhaSecureGenerator() {
   const setIn = (group, key) => (value) => setS((prev) => ({ ...prev, [group]: { ...prev[group], [key]: value } }));
 
   const out = useMemo(() => generateGha(s), [s]);
+  const iamUrl = useMemo(() => iamHandoffUrl(s), [s]);
   const cfg = out.config;
   const err = (field) => (out.invalid.includes(field) ? k("invalid") : undefined);
   const onCount = out.checklist.filter((c) => c.state === "on").length;
@@ -191,6 +193,14 @@ export default function GhaSecureGenerator() {
             </div>
           )}
         </div>
+        {iamUrl && (
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-[14px] bg-accent/[0.06] p-4 ring-1 ring-accent/40">
+            <p className="min-w-0 flex-1 text-sm leading-relaxed text-slate-300">{k("cloud.iamHandoff.body")}</p>
+            <Link to={iamUrl} className="btn-primary !py-2.5">
+              {k("cloud.iamHandoff.cta")} →
+            </Link>
+          </div>
+        )}
       </Panel>
 
       {/* 04 Security checklist */}
