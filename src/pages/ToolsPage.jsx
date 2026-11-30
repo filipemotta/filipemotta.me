@@ -6,18 +6,23 @@ import K8sPolicyGenerator from "../components/tools/K8sPolicyGenerator";
 import GhaSecureGenerator from "../components/tools/GhaSecureGenerator";
 import { useLanguage } from "../i18n/LanguageContext";
 import useDocumentMeta from "../hooks/useDocumentMeta";
+import toolsData from "../data/tools";
 
-// Registry of utilities hosted on /tools. Add new tools here (and their tools.<key>.* i18n strings).
+// Tool metadata (id, i18n key, path) lives in src/data/tools.js, which also feeds the Nav "Tools"
+// menu. This page only maps each tool id to the component that renders it.
 // The first tool is also what bare /tools shows, so the original /tools URL keeps working.
-const TOOLS = [
-  { id: "k8s-sizing", key: "k8s", path: "/tools/k8s-sizing", Component: K8sSizingCalculator },
-  { id: "k8s-policies", key: "policies", path: "/tools/k8s-policies", Component: K8sPolicyGenerator },
-  { id: "gha-secure", key: "gha", path: "/tools/gha-secure", Component: GhaSecureGenerator },
-];
+const COMPONENTS = {
+  "k8s-sizing": K8sSizingCalculator,
+  "k8s-policies": K8sPolicyGenerator,
+  "gha-secure": GhaSecureGenerator,
+};
+
+const TOOLS = toolsData
+  .filter((tool) => COMPONENTS[tool.id])
+  .map((tool) => ({ ...tool, Component: COMPONENTS[tool.id] }));
 
 /**
- * /tools and /tools/:toolId — DevOps utilities. Intentionally unlisted: nothing on the site links
- * here (no Nav, Footer or sitemap entry); it is reachable by direct URL only.
+ * /tools and /tools/:toolId — DevOps utilities, listed in the Nav "Tools" menu (src/data/tools.js).
  * The active tool comes from the URL, so every tool has a shareable direct link.
  * Uses its own wider container and readability scope (.container-tools,
  * .tools-scope in index.css) so the rest of the site is unaffected.

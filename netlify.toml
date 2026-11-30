@@ -21,7 +21,7 @@
   to = "/index.html"
   status = 200
 
-# Unlisted /tools route (direct URL only, not linked anywhere on the site).
+# Client-side /tools routes (linked from the Nav "Tools" menu; tools listed in src/data/tools.js).
 [[redirects]]
   from = "/tools"
   to = "/index.html"

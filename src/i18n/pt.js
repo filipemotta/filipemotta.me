@@ -8,6 +8,9 @@ const pt = {
       { label: "Certificações", id: "certifications" },
     ],
     contact: "Falar comigo",
+    tools: "Ferramentas",
+    openMenu: "Abrir menu",
+    closeMenu: "Fechar menu",
   },
   hero: {
     status: "Disponível para projetos",
@@ -140,6 +143,7 @@ const pt = {
         "Dimensione nodes, pods por node, ranges CIDR e custo mensal para AWS EKS com Karpenter e GCP GKE VPC-Native, com YAML do Karpenter e Terraform prontos para copiar.",
       title: "Calculadora de Sizing K8s & CIDR",
       short: "Sizing K8s & CIDR",
+      menu: "Sizing Kubernetes",
       lead: "Transforme um workload em nodes, pods por node, subnets, secondary ranges e uma estimativa de custo mensal, para EKS com Karpenter ou GKE VPC-Native. Tudo roda no seu navegador e recalcula enquanto você digita.",
       provider: {
         label: "Cloud provider",
@@ -365,6 +369,7 @@ const pt = {
         "Gere políticas de segurança Kubernetes para Kyverno, OPA Gatekeeper, ValidatingAdmissionPolicy (CEL), Pod Security Admission e NetworkPolicy a partir de um único conjunto de regras, com matriz de cobertura por engine.",
       title: "Gerador de Políticas de Segurança Kubernetes",
       short: "Políticas de Segurança K8s",
+      menu: "Políticas de Segurança K8s",
       lead: "Escolha os guardrails uma vez e receba manifestos prontos para copiar para Kyverno, OPA Gatekeeper, CEL nativo (ValidatingAdmissionPolicy), Pod Security Admission e NetworkPolicy, além de uma matriz mostrando o que cada engine cobre de verdade. Tudo roda no seu navegador.",
       scope: {
         eyebrow: "01 · Escopo e enforcement",
@@ -552,6 +557,7 @@ const pt = {
         "Gere um workflow de CI/CD do GitHub Actions endurecido: permissões mínimas, OIDC para AWS e GCP sem chaves estáticas, actions fixadas por SHA de commit, Trivy, SBOM, cosign e ambientes de deploy protegidos.",
       title: "Gerador de GitHub Actions Seguro",
       short: "GitHub Actions Seguro",
+      menu: "GitHub Actions Seguro",
       lead: "Descreva seu pipeline e receba um workflow endurecido: tokens com privilégio mínimo, OIDC para AWS ou GCP no lugar de chaves guardadas, toda action fixada por SHA de commit, gatilhos seguros para PR e deploys com aprovação. Junto vêm a trust policy do IAM ou o Workload Identity Federation correspondente. Tudo roda no seu navegador.",
       invalid: "Valor inválido, usando o padrão.",
       repo: {
