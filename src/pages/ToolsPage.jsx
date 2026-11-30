@@ -3,6 +3,7 @@ import Nav from "../components/Nav";
 import Footer from "../components/Footer";
 import K8sSizingCalculator from "../components/tools/K8sSizingCalculator";
 import K8sPolicyGenerator from "../components/tools/K8sPolicyGenerator";
+import GhaSecureGenerator from "../components/tools/GhaSecureGenerator";
 import { useLanguage } from "../i18n/LanguageContext";
 import useDocumentMeta from "../hooks/useDocumentMeta";
 
@@ -11,6 +12,7 @@ import useDocumentMeta from "../hooks/useDocumentMeta";
 const TOOLS = [
   { id: "k8s-sizing", key: "k8s", path: "/tools/k8s-sizing", Component: K8sSizingCalculator },
   { id: "k8s-policies", key: "policies", path: "/tools/k8s-policies", Component: K8sPolicyGenerator },
+  { id: "gha-secure", key: "gha", path: "/tools/gha-secure", Component: GhaSecureGenerator },
 ];
 
 /**
