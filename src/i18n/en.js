@@ -8,6 +8,9 @@ const en = {
       { label: "Certifications", id: "certifications" },
     ],
     contact: "Get in touch",
+    tools: "Tools",
+    openMenu: "Open menu",
+    closeMenu: "Close menu",
   },
   hero: {
     status: "Available for projects",
@@ -140,6 +143,7 @@ const en = {
         "Size Kubernetes nodes, pods per node, CIDR ranges and monthly cost for AWS EKS with Karpenter and GCP GKE VPC-Native, with copy-ready Karpenter YAML and Terraform.",
       title: "Kubernetes Sizing & CIDR Calculator",
       short: "K8s Sizing & CIDR",
+      menu: "Kubernetes Sizing",
       lead: "Turn a workload into nodes, pods per node, subnets and secondary ranges, and a monthly cost estimate, for EKS with Karpenter or GKE VPC-Native. Everything runs in your browser and updates as you type.",
       provider: {
         label: "Cloud provider",
@@ -365,6 +369,7 @@ const en = {
         "Generate Kubernetes security policies for Kyverno, OPA Gatekeeper, ValidatingAdmissionPolicy (CEL), Pod Security Admission and NetworkPolicy from one set of rules, with a coverage matrix per engine.",
       title: "Kubernetes Security Policy Generator",
       short: "K8s Security Policies",
+      menu: "K8s Security Policies",
       lead: "Pick the guardrails once and get copy-ready manifests for Kyverno, OPA Gatekeeper, native CEL (ValidatingAdmissionPolicy), Pod Security Admission and NetworkPolicy, plus a matrix showing what each engine really covers. Everything runs in your browser.",
       scope: {
         eyebrow: "01 · Scope & enforcement",
@@ -552,6 +557,7 @@ const en = {
         "Generate a hardened GitHub Actions CI/CD workflow: least-privilege permissions, OIDC to AWS and GCP with no static keys, actions pinned by commit SHA, Trivy, SBOM, cosign and protected deploy environments.",
       title: "Secure GitHub Actions Generator",
       short: "Secure GitHub Actions",
+      menu: "Secure GitHub Actions",
       lead: "Describe your pipeline and get a hardened workflow: least-privilege tokens, OIDC to AWS or GCP instead of stored keys, every action pinned by commit SHA, PR-safe triggers and gated deploys. Plus the IAM trust policy or Workload Identity Federation to match. Everything runs in your browser.",
       invalid: "Invalid value, using the default.",
       repo: {
