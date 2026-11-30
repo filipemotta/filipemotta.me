@@ -637,6 +637,10 @@ const en = {
           serviceAccount: "Service account email",
           repository: "Artifact Registry repository",
         },
+        iamHandoff: {
+          cta: "Generate the least-privilege IAM role for this workflow",
+          body: "Opens the IAM generator pre-filled with this repository, its OIDC subjects and only the permissions these jobs use.",
+        },
       },
       checklist: {
         eyebrow: "04 · Security checklist",
@@ -691,6 +695,11 @@ const en = {
       menu: "Least-Privilege IAM",
       lead: "Pick the workload identity, list exactly what it touches, and get the minimal policy: explicit actions, resource ARNs instead of *, TLS and region conditions, the matching trust policy and Terraform. On GCP, predefined roles bound on the bucket, topic or secret itself, with Workload Identity Federation. No access keys, ever. Everything runs in your browser.",
       invalid: "Invalid value, using the default.",
+      handoff: {
+        title: "Pre-filled from the GitHub Actions generator",
+        body: "Identity, OIDC subjects and grants come from your workflow. Review them before applying.",
+        back: "Back to the GitHub Actions generator",
+      },
       identity: {
         eyebrow: "01 · Workload identity",
         title: "Who gets the permissions",
@@ -707,7 +716,7 @@ const en = {
           ec2: "EC2 instance profile",
           lambda: "Lambda",
           irsaHint: "IAM Roles for Service Accounts: the cluster's OIDC provider, pinned to one namespace and ServiceAccount.",
-          podIdentityHint: "The EKS Pod Identity Agent assumes the role; an association binds it to the ServiceAccount. No OIDC provider needed.",
+          podIdentityHint: "The EKS Pod Identity Agent assumes the role; an association binds it to the ServiceAccount. The trust checks the session tags EKS adds (cluster ARN, namespace, ServiceAccount). No OIDC provider needed.",
           githubOidcHint: "GitHub's OIDC token, pinned to one repository and branch or environment.",
           ec2Hint: "Instance profile for EC2. The trust is limited to your account with aws:SourceAccount.",
           lambdaHint: "Execution role for a Lambda function, limited to your account with aws:SourceAccount.",
@@ -750,9 +759,12 @@ const en = {
           repo: "Repository",
           subjectType: "Restrict tokens to",
           subjectHint: "The OIDC subject is matched exactly, so other branches, forks and pull requests cannot assume the role.",
-          subjects: { branch: "Branch", environment: "Environment" },
+          subjects: { branch: "Branch", environment: "Environment", workflow: "From workflow" },
           branch: "Branch",
           environment: "GitHub environment",
+          workflowAws: "AWS sub claims accepted",
+          workflowGcp: "Refs in the GCP attribute condition",
+          workflowHint: "Exactly the subjects of the GitHub Actions generator's trust policy. Pick Branch or Environment to edit by hand.",
         },
       },
       grants: {
@@ -771,6 +783,8 @@ const en = {
         },
         indexesLabel: "Query secondary indexes",
         indexesHint: "Adds Query/Scan on table/NAME/index/*.",
+        namespacesLabel: "Namespaces (EKS access entry)",
+        namespacesHint: "Comma-separated. Adds an access entry with AmazonEKSEditPolicy scoped to these namespaces to the Terraform.",
         resource: {
           s3: "Bucket name",
           dynamodb: "Table name",
@@ -788,6 +802,8 @@ const en = {
           artifactregistry: "Repository name",
           cloudsql: "Instance name",
           bigquery: "Dataset ID",
+          eks: "EKS cluster name",
+          gke: "GKE cluster name",
         },
         hint: {
           s3: "read: ListBucket + GetObject · write: PutObject + AbortMultipartUpload. No DeleteObject.",
@@ -805,6 +821,8 @@ const en = {
           artifactregistry: "Bound on the repository, in the region above.",
           cloudsql: "Cloud SQL has no instance-level IAM: project binding with a condition on this instance.",
           bigquery: "Bound on the dataset, not the project.",
+          eks: "eks:DescribeCluster on this cluster only (enough for aws eks update-kubeconfig). Kubernetes permissions come from an EKS access entry / access policy or RBAC, not from IAM (aws-auth is legacy).",
+          gke: "GKE has no per-cluster IAM: roles/container.developer is bound on the project. Narrow it further with Kubernetes RBAC.",
         },
       },
       services: {
@@ -823,6 +841,8 @@ const en = {
         artifactregistry: "Artifact Registry",
         cloudsql: "Cloud SQL",
         bigquery: "BigQuery dataset",
+        eks: "EKS cluster (deploy)",
+        gke: "GKE cluster (deploy)",
       },
       levels: {
         s3: { read: "read", write: "write", readwrite: "read-write" },
@@ -840,6 +860,8 @@ const en = {
         artifactregistry: { reader: "reader", writer: "writer" },
         cloudsql: { client: "client" },
         bigquery: { dataViewer: "dataViewer", dataEditor: "dataEditor" },
+        eks: { describe: "describe" },
+        gke: { developer: "developer" },
       },
       options: {
         eyebrow: "04 · AWS guardrails",
@@ -867,13 +889,13 @@ const en = {
         items: {
           noWildcardActions: { title: "No wildcard actions", desc: "Every action is spelled out from an allowlist. Never \"*\" or service:*." },
           resourceScoped: { title: "Resource-scoped", desc: "ARNs built from your inputs. Resource \"*\" only where AWS offers nothing narrower (ecr:GetAuthorizationToken)." },
-          trustConditions: { title: "Conditioned trust", desc: "aud + sub for OIDC, SourceAccount/SourceArn for services, attribute conditions on GCP pools." },
+          trustConditions: { title: "Conditioned trust", desc: "aud + sub for OIDC, EKS session tags for Pod Identity, SourceAccount for EC2/Lambda, attribute conditions on GCP pools." },
           tls: { title: "TLS required", desc: "Deny when aws:SecureTransport is false." },
           regionLock: { title: "Region lock", desc: "aws:RequestedRegion on every Allow statement." },
           vpce: { title: "S3 via VPC endpoint only", desc: "aws:SourceVpce on S3 statements." },
           boundary: { title: "Permissions boundary", desc: "Caps the role even if broader policies get attached later." },
           noKeys: { title: "No long-lived keys", desc: "No IAM access keys, no service account JSON keys. Only federated, short-lived credentials." },
-          gcpResourceLevel: { title: "Resource-level bindings", desc: "Roles bound on the bucket, topic, subscription, secret, repository or dataset, not the project." },
+          gcpResourceLevel: { title: "Resource-level bindings", desc: "Roles bound on the bucket, topic, subscription, secret, repository or dataset, not the project. Only exceptions: Cloud SQL (with a condition) and GKE (project-only roles)." },
           gcpConditions: { title: "IAM Conditions", desc: "resource.name.startsWith for GCS prefixes, and a single-instance condition for Cloud SQL." },
         },
       },
@@ -904,6 +926,14 @@ const en = {
         cloudsqlProject: {
           title: "Cloud SQL is bound on the project",
           body: "Cloud SQL has no instance-level IAM policy. roles/cloudsql.client is granted on the project with an IAM Condition that matches only this instance.",
+        },
+        gkeProject: {
+          title: "GKE is bound on the project",
+          body: "GKE IAM roles can only be granted on the project: there is no per-cluster IAM resource, and no IAM Condition scopes them to one cluster. roles/container.developer is the one documented exception here; narrow it further with Kubernetes RBAC (Roles/RoleBindings per namespace).",
+        },
+        eksRbac: {
+          title: "Kubernetes permissions are not IAM",
+          body: "eks:DescribeCluster only lets the role fetch the cluster endpoint. What it can do inside Kubernetes comes from an EKS access entry + access policy, or RBAC (the aws-auth ConfigMap is legacy). Add namespaces to the EKS grant to get a scoped access entry in the Terraform.",
         },
         gcpDirectPrincipal: {
           title: "Direct federated principal",

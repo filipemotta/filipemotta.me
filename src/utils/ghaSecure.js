@@ -1087,6 +1087,83 @@ function checklist(cfg) {
   return CHECKLIST_IDS.map((id) => ({ id, state: s[id] }));
 }
 
+/* ------------------------------------------------------------------ hand-off to /tools/iam-least-privilege */
+
+export const IAM_TOOL_PATH = "/tools/iam-least-privilege";
+
+/**
+ * Query string that pre-fills the least-privilege IAM generator for this workflow, or null when the
+ * workflow touches no cloud. Contract v=1, parsed by configFromQuery() in iamPolicy.js:
+ *   v=1, from=gha      version and source marker
+ *   c                  aws | gcp | both (aws if ECR or EKS, gcp if Artifact Registry or GKE)
+ *   o, r               GitHub owner / repository
+ *   sub                AWS OIDC subjects without "repo:OWNER/REPO:" (exactly the trust policy's sub list)
+ *   ref                refs in the GCP WIF attribute condition
+ *   role, acct, reg    AWS role name, account ID, region
+ *   cl                 cluster name (deploy target)
+ *   ecr, ns            ECR repository (image name), EKS namespaces for the access entry
+ *   gp, gn, gr         GCP project ID, number, region
+ *   pool, prov, gsa    WIF pool, provider, service account ID
+ *   ar                 Artifact Registry repository
+ *   g                  grants: ecrPush (registry ECR), eksDescribe (deploy EKS), garWriter (registry GAR), gkeDeveloper (deploy GKE)
+ */
+export function buildIamHandoff(input) {
+  const { cfg } = normalizeConfig(input);
+  const jobs = planJobs(cfg);
+  const usesAws = jobs.some((j) => j.cloud === "aws");
+  const usesGcp = jobs.some((j) => j.cloud === "gcp");
+  if (!usesAws && !usesGcp) return null;
+  const [owner, repo] = cfg.repo.split("/");
+  const prefix = `repo:${cfg.repo}:`;
+  const p = new URLSearchParams();
+  p.set("v", "1");
+  p.set("from", "gha");
+  p.set("c", usesAws && usesGcp ? "both" : usesAws ? "aws" : "gcp");
+  p.set("o", owner);
+  p.set("r", repo);
+  const grants = [];
+  if (usesAws) {
+    p.set("sub", subjectsFor(cfg, "aws").map((s) => s.slice(prefix.length)).join(","));
+    p.set("role", cfg.aws.roleName);
+    p.set("acct", cfg.aws.accountId);
+    p.set("reg", cfg.aws.region);
+  }
+  if (usesGcp) {
+    p.set("ref", cloudRefs(cfg).join(","));
+    p.set("gp", cfg.gcp.projectId);
+    p.set("gn", cfg.gcp.projectNumber);
+    p.set("gr", cfg.gcp.region);
+    p.set("pool", cfg.gcp.pool);
+    p.set("prov", cfg.gcp.provider);
+    p.set("gsa", cfg.gcp.serviceAccount.split("@")[0]);
+  }
+  if (cfg.deployTarget !== "none") p.set("cl", cfg.clusterName);
+  if (cfg.registry === "ecr") {
+    grants.push("ecrPush");
+    p.set("ecr", cfg.imageName);
+  }
+  if (cfg.deployTarget === "eks") {
+    grants.push("eksDescribe");
+    // Same namespaces as the access entry in the AWS Terraform tab.
+    const namespaces = envList(cfg).length ? envList(cfg) : [cfg.imageName];
+    if (cfg.deployMethod === "argocd" && !namespaces.includes("argocd")) namespaces.push("argocd");
+    p.set("ns", namespaces.join(","));
+  }
+  if (cfg.registry === "gar") {
+    grants.push("garWriter");
+    p.set("ar", cfg.gcp.repository);
+  }
+  if (cfg.deployTarget === "gke") grants.push("gkeDeveloper");
+  p.set("g", grants.join(","));
+  return p.toString();
+}
+
+/** Full /tools/iam-least-privilege link for this workflow, or null when no cloud is used. */
+export function iamHandoffUrl(input) {
+  const qs = buildIamHandoff(input);
+  return qs ? `${IAM_TOOL_PATH}?${qs}` : null;
+}
+
 /* ------------------------------------------------------------------ entry */
 
 export function generateGha(input) {

@@ -637,6 +637,10 @@ const pt = {
           serviceAccount: "E-mail da service account",
           repository: "Repositório do Artifact Registry",
         },
+        iamHandoff: {
+          cta: "Gerar a role IAM de menor privilégio para este workflow",
+          body: "Abre o gerador de IAM já preenchido com este repositório, os subjects OIDC dele e só as permissões que estes jobs usam.",
+        },
       },
       checklist: {
         eyebrow: "04 · Checklist de segurança",
@@ -691,6 +695,11 @@ const pt = {
       menu: "IAM Mínimo Privilégio",
       lead: "Escolha a identidade do workload, liste exatamente o que ele acessa e receba a política mínima: ações explícitas, ARNs dos recursos no lugar de *, condições de TLS e região, a trust policy correspondente e o Terraform. No GCP, papéis predefinidos aplicados no próprio bucket, tópico ou secret, com Workload Identity Federation. Nunca chaves de acesso. Tudo roda no seu navegador.",
       invalid: "Valor inválido, usando o padrão.",
+      handoff: {
+        title: "Pré-preenchido a partir do gerador de GitHub Actions",
+        body: "Identidade, subjects OIDC e permissões vieram do seu workflow. Revise antes de aplicar.",
+        back: "Voltar ao gerador de GitHub Actions",
+      },
       identity: {
         eyebrow: "01 · Identidade do workload",
         title: "Quem recebe as permissões",
@@ -707,7 +716,7 @@ const pt = {
           ec2: "Instance profile EC2",
           lambda: "Lambda",
           irsaHint: "IAM Roles for Service Accounts: o provider OIDC do cluster, preso a um namespace e a uma ServiceAccount.",
-          podIdentityHint: "O EKS Pod Identity Agent assume a role e uma association a liga à ServiceAccount. Não precisa de provider OIDC.",
+          podIdentityHint: "O EKS Pod Identity Agent assume a role e uma association a liga à ServiceAccount. A confiança confere as session tags que o EKS adiciona (ARN do cluster, namespace, ServiceAccount). Não precisa de provider OIDC.",
           githubOidcHint: "O token OIDC do GitHub, preso a um repositório e a uma branch ou environment.",
           ec2Hint: "Instance profile para EC2. A confiança fica limitada à sua conta com aws:SourceAccount.",
           lambdaHint: "Role de execução de uma função Lambda, limitada à sua conta com aws:SourceAccount.",
@@ -750,9 +759,12 @@ const pt = {
           repo: "Repositório",
           subjectType: "Restringir tokens a",
           subjectHint: "O subject do OIDC é comparado de forma exata, então outras branches, forks e pull requests não conseguem assumir a role.",
-          subjects: { branch: "Branch", environment: "Environment" },
+          subjects: { branch: "Branch", environment: "Environment", workflow: "Do workflow" },
           branch: "Branch",
           environment: "Environment do GitHub",
+          workflowAws: "Claims sub aceitos na AWS",
+          workflowGcp: "Refs na attribute condition do GCP",
+          workflowHint: "Exatamente os subjects da trust policy do gerador de GitHub Actions. Escolha Branch ou Environment para editar à mão.",
         },
       },
       grants: {
@@ -771,6 +783,8 @@ const pt = {
         },
         indexesLabel: "Consultar índices secundários",
         indexesHint: "Adiciona Query/Scan em table/NOME/index/*.",
+        namespacesLabel: "Namespaces (access entry do EKS)",
+        namespacesHint: "Separados por vírgula. Adiciona ao Terraform uma access entry com AmazonEKSEditPolicy restrita a esses namespaces.",
         resource: {
           s3: "Nome do bucket",
           dynamodb: "Nome da tabela",
@@ -788,6 +802,8 @@ const pt = {
           artifactregistry: "Nome do repositório",
           cloudsql: "Nome da instância",
           bigquery: "ID do dataset",
+          eks: "Nome do cluster EKS",
+          gke: "Nome do cluster GKE",
         },
         hint: {
           s3: "leitura: ListBucket + GetObject · escrita: PutObject + AbortMultipartUpload. Sem DeleteObject.",
@@ -805,6 +821,8 @@ const pt = {
           artifactregistry: "Aplicado no repositório, na região acima.",
           cloudsql: "O Cloud SQL não tem IAM por instância: binding no projeto com condição para esta instância.",
           bigquery: "Aplicado no dataset, não no projeto.",
+          eks: "eks:DescribeCluster só neste cluster (o suficiente para o aws eks update-kubeconfig). As permissões no Kubernetes vêm de uma access entry / access policy do EKS ou de RBAC, não do IAM (o aws-auth é legado).",
+          gke: "O GKE não tem IAM por cluster: o roles/container.developer é aplicado no projeto. Restrinja mais com RBAC do Kubernetes.",
         },
       },
       services: {
@@ -823,6 +841,8 @@ const pt = {
         artifactregistry: "Artifact Registry",
         cloudsql: "Cloud SQL",
         bigquery: "Dataset do BigQuery",
+        eks: "Cluster EKS (deploy)",
+        gke: "Cluster GKE (deploy)",
       },
       levels: {
         s3: { read: "leitura", write: "escrita", readwrite: "leitura e escrita" },
@@ -840,6 +860,8 @@ const pt = {
         artifactregistry: { reader: "reader", writer: "writer" },
         cloudsql: { client: "client" },
         bigquery: { dataViewer: "dataViewer", dataEditor: "dataEditor" },
+        eks: { describe: "describe" },
+        gke: { developer: "developer" },
       },
       options: {
         eyebrow: "04 · Proteções na AWS",
@@ -867,13 +889,13 @@ const pt = {
         items: {
           noWildcardActions: { title: "Sem ações curinga", desc: "Toda ação vem escrita por extenso de uma allowlist. Nunca \"*\" nem servico:*." },
           resourceScoped: { title: "Restrito por recurso", desc: "ARNs montados a partir dos seus dados. Resource \"*\" só onde a AWS não oferece nada mais estreito (ecr:GetAuthorizationToken)." },
-          trustConditions: { title: "Confiança com condições", desc: "aud + sub no OIDC, SourceAccount/SourceArn para serviços, attribute conditions nos pools do GCP." },
+          trustConditions: { title: "Confiança com condições", desc: "aud + sub no OIDC, session tags do EKS no Pod Identity, SourceAccount para EC2/Lambda, attribute conditions nos pools do GCP." },
           tls: { title: "TLS obrigatório", desc: "Deny quando aws:SecureTransport é false." },
           regionLock: { title: "Trava de região", desc: "aws:RequestedRegion em todo statement Allow." },
           vpce: { title: "S3 só via VPC endpoint", desc: "aws:SourceVpce nos statements de S3." },
           boundary: { title: "Permissions boundary", desc: "Limita a role mesmo que políticas mais amplas sejam anexadas depois." },
           noKeys: { title: "Sem chaves de longa duração", desc: "Nenhuma access key do IAM, nenhuma chave JSON de service account. Só credenciais federadas de curta duração." },
-          gcpResourceLevel: { title: "Bindings por recurso", desc: "Papéis aplicados no bucket, tópico, assinatura, secret, repositório ou dataset, não no projeto." },
+          gcpResourceLevel: { title: "Bindings por recurso", desc: "Papéis aplicados no bucket, tópico, assinatura, secret, repositório ou dataset, não no projeto. Únicas exceções: Cloud SQL (com condição) e GKE (papéis que só existem no projeto)." },
           gcpConditions: { title: "IAM Conditions", desc: "resource.name.startsWith para prefixos no GCS e condição de instância única no Cloud SQL." },
         },
       },
@@ -904,6 +926,14 @@ const pt = {
         cloudsqlProject: {
           title: "O Cloud SQL é aplicado no projeto",
           body: "O Cloud SQL não tem política IAM por instância. O roles/cloudsql.client é concedido no projeto com uma IAM Condition que casa só com esta instância.",
+        },
+        gkeProject: {
+          title: "O GKE é aplicado no projeto",
+          body: "Os papéis IAM do GKE só podem ser concedidos no projeto: não existe recurso IAM por cluster, e nenhuma IAM Condition os restringe a um cluster. O roles/container.developer é a única exceção documentada aqui; restrinja mais com RBAC do Kubernetes (Roles/RoleBindings por namespace).",
+        },
+        eksRbac: {
+          title: "Permissões no Kubernetes não são IAM",
+          body: "O eks:DescribeCluster só deixa a role buscar o endpoint do cluster. O que ela pode fazer dentro do Kubernetes vem de uma access entry + access policy do EKS, ou de RBAC (o ConfigMap aws-auth é legado). Adicione namespaces à permissão do EKS para gerar uma access entry restrita no Terraform.",
         },
         gcpDirectPrincipal: {
           title: "Principal federado direto",

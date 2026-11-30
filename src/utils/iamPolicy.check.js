@@ -8,7 +8,9 @@ import {
   GCP_ROLE_ALLOWLIST,
   GITHUB_SUBJECTS,
   SERVICES,
+  configFromQuery,
   generateIam,
+  mergeConfig,
   normalizeConfig,
 } from "./iamPolicy.js";
 
@@ -41,6 +43,7 @@ const ALLOWED_ACTIONS = new Set([
   "ecr:GetAuthorizationToken", "ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer",
   "ecr:CompleteLayerUpload", "ecr:InitiateLayerUpload", "ecr:PutImage", "ecr:UploadLayerPart",
   "logs:CreateLogStream", "logs:PutLogEvents",
+  "eks:DescribeCluster",
 ]);
 // Only these actions may ever be paired with Resource "*" (AWS offers no resource-level permission for them).
 const STAR_OK = new Set(["ecr:GetAuthorizationToken"]);
@@ -51,8 +54,11 @@ const ALLOWED_ROLES = new Set([
   "roles/artifactregistry.reader", "roles/artifactregistry.writer",
   "roles/cloudsql.client",
   "roles/bigquery.dataViewer", "roles/bigquery.dataEditor",
+  "roles/container.developer",
   "roles/iam.workloadIdentityUser",
 ]);
+// The only project-level GCP bindings allowed: Cloud SQL (narrowed by an IAM Condition) and GKE (project-only roles).
+const PROJECT_LEVEL_OK = { cloudsql: "roles/cloudsql.client", gke: "roles/container.developer" };
 // Resource-level IAM resource types the GCP output may use, plus the one project-level exception.
 const GCP_TF_RESOURCE_LEVEL = [
   "google_storage_bucket_iam_member",
@@ -178,6 +184,13 @@ for (const cloud of CLOUDS)
                       check("S3 statements pinned to the VPC endpoint", st.Condition?.StringEquals?.["aws:SourceVpce"] === options.vpceId, tag);
                     if (st.Effect === "Allow" && actions.includes("s3:ListBucket")) check("ListBucket on the bucket ARN only", resources.every((r) => /^arn:aws:s3:::[^/]+$/.test(r)), tag);
                     if (actions.includes("s3:GetObject") && st.Effect === "Allow") check("GetObject on object ARNs only", resources.every((r) => r.includes("/")), tag);
+                    if (st.Effect === "Allow" && actions.includes("eks:DescribeCluster"))
+                      check(
+                        "EKS grant: exactly eks:DescribeCluster on the cluster ARN",
+                        actions.length === 1 && resources.length === 1 && /^arn:aws:eks:[a-z0-9-]+:\d{12}:cluster\/[A-Za-z0-9_-]+$/.test(resources[0]),
+                        `${tag}: ${actions} ${resources}`
+                      );
+                    check("no eks:* other than DescribeCluster", actions.every((a) => !a.startsWith("eks:") || a === "eks:DescribeCluster"), tag);
                   }
                   const awsGrants = grants.filter((g) => SERVICES[g.service].cloud === "aws");
                   const deny = policy.Statement.find((s) => s.Sid === "DenyInsecureTransport");
@@ -211,8 +224,19 @@ for (const cloud of CLOUDS)
                   if (awsIdentity === "podIdentity") {
                     check("pod identity: service principal", st.Principal?.Service === "pods.eks.amazonaws.com", tag);
                     check("pod identity: AssumeRole + TagSession", JSON.stringify(arr(st.Action).sort()) === JSON.stringify(["sts:AssumeRole", "sts:TagSession"]), tag);
-                    check("pod identity: SourceAccount", st.Condition.StringEquals?.["aws:SourceAccount"] === acct, tag);
-                    check("pod identity: SourceArn = cluster", st.Condition.ArnEquals?.["aws:SourceArn"] === `arn:aws:eks:${cfg.aws.region}:${acct}:cluster/${cfg.aws.clusterName}`, tag);
+                    // Documented restriction (pod-id-role / pod-id-abac): StringEquals on the session tags EKS adds.
+                    check("pod identity: only StringEquals conditions", JSON.stringify(Object.keys(st.Condition)) === JSON.stringify(["StringEquals"]), tag);
+                    check(
+                      "pod identity: exactly the documented RequestTag keys",
+                      JSON.stringify(Object.keys(st.Condition.StringEquals).sort()) ===
+                        JSON.stringify(["aws:RequestTag/eks-cluster-arn", "aws:RequestTag/kubernetes-namespace", "aws:RequestTag/kubernetes-service-account"]),
+                      tag
+                    );
+                    check("pod identity: cluster ARN tag", st.Condition.StringEquals["aws:RequestTag/eks-cluster-arn"] === `arn:aws:eks:${cfg.aws.region}:${acct}:cluster/${cfg.aws.clusterName}`, tag);
+                    check("pod identity: namespace tag", st.Condition.StringEquals["aws:RequestTag/kubernetes-namespace"] === cfg.k8s.namespace, tag);
+                    check("pod identity: service account tag", st.Condition.StringEquals["aws:RequestTag/kubernetes-service-account"] === cfg.k8s.serviceAccount, tag);
+                    check("pod identity: no SourceAccount/SourceArn", !out.awsTrust.includes("aws:SourceAccount") && !out.awsTrust.includes("aws:SourceArn"), tag);
+                    check("pod identity: terraform has the RequestTag conditions", out.awsTerraform.includes('variable = "aws:RequestTag/kubernetes-service-account"'), tag);
                     check("pod identity: association in Terraform", out.awsTerraform.includes('resource "aws_eks_pod_identity_association"'), tag);
                     check("pod identity: no role-arn annotation", !out.awsK8s.includes("eks.amazonaws.com/role-arn"), tag);
                   }
@@ -251,20 +275,31 @@ for (const cloud of CLOUDS)
                 for (const b of out.bindings) {
                   check("GCP role in explicit allowlist", ALLOWED_ROLES.has(b.role), `${tag}: ${b.role}`);
                   if (b.level === "project") {
-                    check("project-level only for Cloud SQL", b.service === "cloudsql" && b.role === "roles/cloudsql.client", `${tag}: ${b.service}`);
-                    check("project-level binding narrowed by condition", Boolean(b.condition?.expression?.includes(`/instances/${b.resource}`)), tag);
+                    check("project-level only for Cloud SQL or GKE developer", PROJECT_LEVEL_OK[b.service] === b.role, `${tag}: ${b.service} ${b.role}`);
+                    if (b.service === "cloudsql") check("Cloud SQL project binding narrowed by condition", Boolean(b.condition?.expression?.includes(`/instances/${b.resource}`)), tag);
+                    if (b.service === "gke") check("GKE project binding has no invented condition", b.condition === null, tag);
                   } else check("binding is resource-level", ["bucket", "topic", "subscription", "secret", "repository", "dataset"].includes(b.level), `${tag}: ${b.level}`);
+                  if (b.service === "gke") check("GKE developer is bound on the project", b.level === "project" && b.role === "roles/container.developer", tag);
                   if (b.service === "gcs" && gcpGrants.find((g) => g.id === b.grantId)?.prefix)
                     check("GCS prefix → resource.name.startsWith condition", b.condition?.expression?.startsWith(`resource.name.startsWith("projects/_/buckets/${b.resource}/objects/`), tag);
                   if (b.service === "pubsub") check("pubsub level follows role", (b.role === "roles/pubsub.publisher") === (b.level === "topic"), tag);
                 }
                 const projectBindings = out.gcpTerraform.match(/resource "google_project_iam_member"/g) || [];
-                check("terraform: project bindings only for Cloud SQL", projectBindings.length === out.bindings.filter((b) => b.service === "cloudsql").length, tag);
+                const exceptions = out.bindings.filter((b) => PROJECT_LEVEL_OK[b.service]).length;
+                check("terraform: project bindings only for Cloud SQL / GKE", projectBindings.length === exceptions, tag);
                 const tfTypes = [...out.gcpTerraform.matchAll(/resource "(google_[a-z_]+_iam_[a-z]+)"/g)].map((m) => m[1]);
-                for (const ty of tfTypes) check("terraform: IAM resource types are resource-level (or Cloud SQL project)", GCP_TF_RESOURCE_LEVEL.includes(ty) || ty === "google_project_iam_member", `${tag}: ${ty}`);
+                for (const ty of tfTypes) check("terraform: IAM resource types are resource-level (or the project exceptions)", GCP_TF_RESOURCE_LEVEL.includes(ty) || ty === "google_project_iam_member", `${tag}: ${ty}`);
                 check("terraform: no *_iam_binding / *_iam_policy (authoritative)", !/_iam_(binding|policy)"/.test(out.gcpTerraform), tag);
                 const gcloudProject = (out.gcpGcloud.match(/gcloud projects add-iam-policy-binding/g) || []).length;
-                check("gcloud: project bindings only for Cloud SQL", gcloudProject === out.bindings.filter((b) => b.service === "cloudsql").length, tag);
+                check("gcloud: project bindings only for Cloud SQL / GKE", gcloudProject === exceptions, tag);
+                // BigQuery datasets: never the table-only bq command; DCL for service accounts, Terraform for principals.
+                check("gcloud: no bq add-iam-policy-binding", !out.gcpGcloud.includes("bq add-iam-policy-binding"), tag);
+                for (const b of out.bindings.filter((x) => x.level === "dataset")) {
+                  const dcl = `GRANT \`${b.role}\` ON SCHEMA \`${cfg.gcp.projectId}\`.${b.resource} TO "${b.member}"`;
+                  if (b.member.startsWith("serviceAccount:")) check("bigquery: DCL GRANT for service accounts", out.gcpGcloud.includes("bq query --use_legacy_sql=false") && out.gcpGcloud.includes(dcl), tag);
+                  else check("bigquery: principal -> Terraform pointer, no CLI command", !out.gcpGcloud.includes("bq ") && out.gcpGcloud.includes("google_bigquery_dataset_iam_member"), tag);
+                  check("bigquery: terraform dataset member kept", out.gcpTerraform.includes('resource "google_bigquery_dataset_iam_member"'), tag);
+                }
                 const roles = [...(out.gcpGcloud + out.gcpTerraform).matchAll(/roles\/[A-Za-z.]+/g)].map((m) => m[0]);
                 for (const r of roles) check("every role mentioned is allowlisted", ALLOWED_ROLES.has(r), `${tag}: ${r}`);
 
@@ -337,6 +372,90 @@ check("unknown service dropped", bad.cfg.grants.length === 1);
 
 const empty = generateIam({ ...DEFAULT_CONFIG, cloud: "both", grants: [] });
 check("empty grants → warnings", empty.warnings.includes("noAwsGrants") && empty.warnings.includes("noGcpGrants"));
+
+/* -------- EKS / GKE grants -------- */
+const eks = generateIam({ ...DEFAULT_CONFIG, awsIdentity: "githubOidc", grants: [{ id: 1, service: "eks", access: "describe", resource: "prod-cluster", namespaces: "staging, production" }] });
+const eksPolicy = JSON.parse(eks.awsPolicy);
+const eksAllow = eksPolicy.Statement.filter((s) => s.Effect === "Allow");
+check("eks: single Allow statement", eksAllow.length === 1);
+check("eks: exactly eks:DescribeCluster", eksAllow[0].Action === "eks:DescribeCluster");
+check("eks: on the cluster ARN", eksAllow[0].Resource === "arn:aws:eks:us-east-1:123456789012:cluster/prod-cluster");
+check("eks: access entry + namespaced policy association", eks.awsTerraform.includes('resource "aws_eks_access_entry" "prod_cluster"') && eks.awsTerraform.includes('namespaces = ["staging", "production"]'));
+check("eks: aws-auth only mentioned as legacy", !/aws-auth/.test(eks.awsTerraform.replace("The aws-auth ConfigMap is legacy.", "")));
+check("eks: RBAC note warning", eks.warnings.includes("eksRbac"));
+const eksNoNs = generateIam({ ...DEFAULT_CONFIG, grants: [{ id: 1, service: "eks", access: "describe", resource: "prod-cluster" }] });
+check("eks without namespaces: no access entry", !eksNoNs.awsTerraform.includes("aws_eks_access_entry") && eksNoNs.invalid.length === 0, eksNoNs.invalid.join(","));
+const eksBadNs = normalizeConfig({ ...DEFAULT_CONFIG, grants: [{ id: 3, service: "eks", access: "describe", resource: "c1", namespaces: "ok, Bad_NS" }] });
+check("eks: invalid namespace flagged and dropped", eksBadNs.invalid.includes("grant.3.namespaces") && JSON.stringify(eksBadNs.cfg.grants[0].namespaces) === '["ok"]');
+
+const gkeOnly = generateIam({ ...DEFAULT_CONFIG, cloud: "gcp", grants: [{ id: 1, service: "gke", access: "developer", resource: "my-gke-cluster" }] });
+check("gke: only project-level binding is container.developer", gkeOnly.bindings.length === 1 && gkeOnly.bindings[0].level === "project" && gkeOnly.bindings[0].role === "roles/container.developer");
+check("gke: gcloud project binding", gkeOnly.gcpGcloud.includes("gcloud projects add-iam-policy-binding my-gcp-project") && gkeOnly.gcpGcloud.includes("--role=roles/container.developer"));
+check("gke: terraform project member without condition", /resource "google_project_iam_member" "gke_[a-z0-9_]+" \{[^}]*roles\/container\.developer[^}]*\}/.test(gkeOnly.gcpTerraform) && !gkeOnly.gcpTerraform.includes("condition {"));
+check("gke: warning, no cloudsql warning", gkeOnly.warnings.includes("gkeProject") && !gkeOnly.warnings.includes("cloudsqlProject"));
+
+/* -------- BigQuery CLI -------- */
+const bqSa = generateIam({ ...DEFAULT_CONFIG, cloud: "gcp", gcp: { ...DEFAULT_CONFIG.gcp, useGsa: true }, grants: [{ id: 1, service: "bigquery", access: "dataViewer", resource: "analytics" }] });
+check(
+  "bigquery + GSA: DCL GRANT command",
+  bqSa.gcpGcloud.includes("bq query --use_legacy_sql=false") &&
+    bqSa.gcpGcloud.includes("'GRANT `roles/bigquery.dataViewer` ON SCHEMA `my-gcp-project`.analytics TO \"serviceAccount:my-app@my-gcp-project.iam.gserviceaccount.com\"'")
+);
+const bqWif = generateIam({ ...DEFAULT_CONFIG, cloud: "gcp", grants: [{ id: 1, service: "bigquery", access: "dataEditor", resource: "analytics" }] });
+check("bigquery + direct WIF: no CLI command, Terraform pointer", !/^bq /m.test(bqWif.gcpGcloud) && bqWif.gcpGcloud.includes("google_bigquery_dataset_iam_member") && bqWif.gcpTerraform.includes('resource "google_bigquery_dataset_iam_member"'));
+check("bigquery: never bq add-iam-policy-binding", !bqSa.gcpGcloud.includes("bq add-iam-policy-binding") && !bqWif.gcpGcloud.includes("bq add-iam-policy-binding"));
+
+/* -------- workflow subjects (GitHub Actions hand-off) -------- */
+const wf = generateIam({
+  ...DEFAULT_CONFIG,
+  cloud: "both",
+  awsIdentity: "githubOidc",
+  gcpIdentity: "githubWif",
+  github: { ...DEFAULT_CONFIG.github, subjectType: "workflow", awsSubjects: ["ref:refs/heads/main", "ref:refs/tags/v*", "environment:production"], gcpRefs: ["refs/heads/main", "refs/tags/v*"] },
+});
+const wfTrust = JSON.parse(wf.awsTrust).Statement[0];
+check("workflow: wildcard subjects use StringLike", JSON.stringify(wfTrust.Condition.StringLike?.["token.actions.githubusercontent.com:sub"]) === JSON.stringify(["repo:filipemotta/my-app:ref:refs/heads/main", "repo:filipemotta/my-app:ref:refs/tags/v*", "repo:filipemotta/my-app:environment:production"]));
+check("workflow: aud stays StringEquals", wfTrust.Condition.StringEquals?.["token.actions.githubusercontent.com:aud"] === "sts.amazonaws.com");
+check("workflow: GCP condition over refs", wf.gcpTerraform.includes(`attribute_condition = "assertion.repository == 'filipemotta/my-app' && (assertion.ref == 'refs/heads/main' || assertion.ref.startsWith('refs/tags/v'))"`));
+const wfEmpty = normalizeConfig({ ...DEFAULT_CONFIG, github: { ...DEFAULT_CONFIG.github, subjectType: "workflow" } });
+check("workflow without subjects falls back to branch", wfEmpty.cfg.github.subjectType === "branch");
+const wfBad = normalizeConfig({ ...DEFAULT_CONFIG, github: { ...DEFAULT_CONFIG.github, subjectType: "workflow", awsSubjects: ["ref:refs/heads/*", "pull_request", "environment:prod"] } });
+check("workflow: wildcard branch / pull_request subjects dropped", JSON.stringify(wfBad.cfg.github.awsSubjects) === '["environment:prod"]' && wfBad.invalid.includes("github.subjects"));
+
+/* -------- configFromQuery -------- */
+check("query: empty string → {}", JSON.stringify(configFromQuery("")) === "{}");
+check("query: undefined / null / number → {}", ["undefined", "null", "42"].every((k) => JSON.stringify(configFromQuery({ undefined, null: null, 42: 42 }[k])) === "{}"));
+check("query: without v=1&from=gha → {}", JSON.stringify(configFromQuery("?c=gcp&o=evil&g=gkeDeveloper")) === "{}" && JSON.stringify(configFromQuery("?v=2&from=gha&c=gcp")) === "{}");
+check("query: empty → defaults", JSON.stringify(normalizeConfig(mergeConfig(DEFAULT_CONFIG, configFromQuery(""))).cfg) === JSON.stringify(normalizeConfig(DEFAULT_CONFIG).cfg));
+const garbageQueries = [
+  "?v=1&from=gha&c=azure&o=-bad-&r=a%20b&sub=pull_request,ref:refs/heads/*,%00&ref=main&role=bad%20role&acct=12&reg=mars-1&cl=%3Cscript%3E&gp=X&gn=abc&gr=EU&pool=a&prov=%22&gsa=1&ar=UPPER&ecr=..&ns=Bad_NS&g=admin,ecrPush,ecrPush,*",
+  "?v=1&from=gha&g=&sub=&ref=",
+  "?v=1&from=gha&c=both&c=gcp&unknown=1&__proto__=x&constructor=y",
+  "%%%&&&===?v=1&from=gha",
+  "?v=1&from=gha&sub=" + "environment:x,".repeat(500),
+  "?v=1&from=gha&o=" + "a".repeat(5000),
+];
+for (const qs of garbageQueries) {
+  let partial;
+  let threw = false;
+  try {
+    partial = configFromQuery(qs);
+    const res = generateIam(mergeConfig(DEFAULT_CONFIG, partial));
+    check("query garbage: no invalid fields after parsing", res.invalid.length === 0, `${qs.slice(0, 60)}: ${res.invalid.join(",")}`);
+    check("query garbage: no wildcard actions", !/"[a-z0-9-]+:\*"/.test(res.awsPolicy), qs.slice(0, 60));
+  } catch (e) {
+    threw = true;
+  }
+  check("query garbage: never throws", !threw, qs.slice(0, 60));
+  if (partial) {
+    check("query garbage: unknown keys ignored", !("unknown" in partial) && !("constructor" in partial && typeof partial.constructor === "string"), qs.slice(0, 60));
+    check("query garbage: invalid strings dropped", !JSON.stringify(partial).match(/-bad-|bad role|mars-1|<script>|UPPER|Bad_NS|pull_request|azure/), qs.slice(0, 60));
+    check("query garbage: lists capped", (partial.github?.awsSubjects || []).length <= 10, qs.slice(0, 60));
+  }
+}
+const g1 = configFromQuery("?v=1&from=gha&c=aws&g=admin,ecrPush,ecrPush&ecr=..");
+check("query: only known grants, deduped, invalid resource → default", JSON.stringify(g1.grants) === JSON.stringify([{ id: 1, service: "ecr", access: "push", resource: "my-app" }]), JSON.stringify(g1.grants));
+check("query: URLSearchParams input accepted", configFromQuery(new URLSearchParams("v=1&from=gha&c=gcp")).cloud === "gcp");
 
 console.log(`\n${combos} combinations checked.`);
 console.log(failed ? `\n${failed} FAILED (${failures.size} distinct), ${passed} passed` : `\nALL PASS: ${passed} passed, 0 failed`);
