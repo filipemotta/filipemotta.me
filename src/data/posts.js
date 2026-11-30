@@ -28,6 +28,25 @@
  */
 const posts = [
   {
+    slug: "filipemotta-tools-deterministic-devops-generators",
+    date: "2026-11-30",
+    title: {
+      en: "Tools on my site: deterministic generators for Kubernetes, IAM, GitHub Actions and AWS costs",
+      pt: "Ferramentas no meu site: geradores determinísticos para Kubernetes, IAM, GitHub Actions e custos AWS",
+    },
+    sourceUrl: "https://filipemotta.me/tools",
+    sourceLabel: { en: "filipemotta.me/tools", pt: "filipemotta.me/tools" },
+    tags: ["Kubernetes", "Karpenter", "Kyverno", "GitHub Actions", "IAM", "AWS", "FinOps"],
+    text: {
+      en: `It's worth taking a look at some tools I have on my own website. There's Kubernetes sizing with Karpenter, K8s security policies (Kyverno, Gatekeeper and ValidatingAdmissionPolicy), secure GitHub Actions with OIDC, least-privilege IAM and a calculator for AWS hidden costs, all at https://filipemotta.me/tools
+
+I know most AI tools can write a Karpenter NodePool or an IAM policy in seconds, but they often guess. They can invent fields, miss a max-pods limit or leave a Resource "*" behind. These tools generate output from deterministic rules and explain every choice and trade-off along the way. Besides getting something you can review and trust before it hits production, you actually learn why each setting is there.`,
+      pt: `Vale a pena dar uma olhada em algumas ferramentas que tenho no meu próprio site. Tem sizing de Kubernetes com Karpenter, políticas de segurança para K8s (Kyverno, Gatekeeper e ValidatingAdmissionPolicy), GitHub Actions seguro com OIDC, IAM com least privilege e uma calculadora de custos ocultos da AWS, tudo em https://filipemotta.me/tools
+
+Sei que a maioria das ferramentas de IA escreve um NodePool do Karpenter ou uma policy de IAM em segundos, mas muitas vezes elas chutam. Podem inventar campos, esquecer um limite de max-pods ou deixar um Resource "*" para trás. Essas ferramentas geram o resultado a partir de regras determinísticas e explicam cada escolha e trade-off pelo caminho. Além de ter algo que você consegue revisar e confiar antes de chegar em produção, você aprende de verdade por que cada configuração está ali.`,
+    },
+  },
+  {
     slug: "cloudwatch-otel-enrichment-tag-enrichment-default",
     date: "2026-11-28",
     title: {
