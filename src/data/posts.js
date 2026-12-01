@@ -28,6 +28,29 @@
  */
 const posts = [
   {
+    slug: "falco-kyverno-ai-agent-containment-vs-remediation",
+    date: "2026-12-01",
+    title: {
+      en: "Containment vs. remediation in CNCF's Falco + Kyverno AI agent walkthrough",
+      pt: "Contenção vs. remediação no walkthrough da CNCF com Falco, Kyverno e agente de IA",
+    },
+    sourceUrl: "https://www.cncf.io/blog/2026/11/30/from-runtime-alert-to-merge-request-an-ai-agent-that-mitigates-kubernetes-threats-with-falco-and-kyverno/",
+    sourceLabel: { en: "CNCF blog", pt: "Blog da CNCF" },
+    tags: ["Kubernetes", "Falco", "Kyverno", "Security", "Incident Response", "AI"],
+    text: {
+      en: `CNCF published a walkthrough yesterday where an AI agent turns a Falco runtime alert into a Kyverno policy plus a hardened manifest and opens a merge request instead of a ticket (https://www.cncf.io/blog/2026/11/30/from-runtime-alert-to-merge-request-an-ai-agent-that-mitigates-kubernetes-threats-with-falco-and-kyverno/). The design choices are the right ones. The agent's service account is read-only, deterministic filters decide what is worth an LLM call and the Kyverno CLI has to prove the policy rejects the workload as it runs today, accepts the hardened version and blocks nothing else before a human ever sees the MR.
+
+What that merge request can't do is reach back in time. Kyverno's own docs say background scans don't block or delete existing resources, even when a policy uses Deny, so admission control only governs what gets created next. In their test the attacker read credentials from the container before dropping a binary. The policy and the rollout replace the vulnerable pod. They don't make those credentials worthless.
+
+After enough years on incident calls I keep the two jobs separate on purpose. Containment means rotating whatever that pod could read and checking where it was used. Remediation means the same spec never gets admitted again. The agent is very good at the second job. The first one still belongs to whoever is running the incident.`,
+      pt: `A CNCF publicou ontem um walkthrough em que um agente de IA transforma um alerta de runtime do Falco em uma policy do Kyverno mais um manifest hardened e abre um merge request em vez de um ticket (https://www.cncf.io/blog/2026/11/30/from-runtime-alert-to-merge-request-an-ai-agent-that-mitigates-kubernetes-threats-with-falco-and-kyverno/). As escolhas de design são as certas. A service account do agente é read-only, filtros determinísticos decidem o que vale uma chamada de LLM e a CLI do Kyverno precisa provar que a policy rejeita o workload como ele roda hoje, aceita a versão hardened e não bloqueia nada além disso antes de um humano sequer ver o MR.
+
+O que esse merge request não consegue fazer é voltar no tempo. A própria documentação do Kyverno diz que background scans não bloqueiam nem removem recursos existentes, mesmo quando uma policy usa Deny, então o admission control só governa o que for criado depois. No teste deles, o atacante leu credenciais do container antes de gravar um binário. A policy e o rollout substituem o pod vulnerável. Eles não invalidam essas credenciais.
+
+Depois de anos suficientes em calls de incidente, eu mantenho os dois trabalhos separados de propósito. Contenção significa rotacionar tudo o que aquele pod conseguia ler e checar onde foi usado. Remediação significa que a mesma spec nunca mais vai ser admitida. O agente é muito bom no segundo trabalho. O primeiro continua sendo de quem está tocando o incidente.`,
+    },
+  },
+  {
     slug: "filipemotta-tools-deterministic-devops-generators",
     date: "2026-11-30",
     title: {
