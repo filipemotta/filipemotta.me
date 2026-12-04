@@ -28,6 +28,21 @@
  */
 const posts = [
   {
+    slug: "eks-pod-identity-spiffe-default-template-naming",
+    date: "2026-12-03",
+    title: {
+      en: "EKS Pod Identity's SPIFFE identities and why naming conventions are now access control",
+      pt: "Identidades SPIFFE no EKS Pod Identity e por que convenções de nomenclatura viraram controle de acesso",
+    },
+    sourceUrl: "https://docs.aws.amazon.com/eks/latest/userguide/pod-identity-workload-identity.html",
+    sourceLabel: { en: "AWS EKS docs", pt: "Documentação do AWS EKS" },
+    tags: ["AWS", "EKS", "Pod Identity", "SPIFFE", "Kubernetes", "IAM"],
+    text: {
+      en: `EKS Pod Identity can now hand each pod a SPIFFE identity of its own, with short-lived JWT and X.509 credentials that services outside AWS can verify, in preview since Dec 1. The part worth reading twice is what that identity is made of. Under the default template it comes from the Region, the cluster name, the namespace and the service account. Those are all names, so every pod under one service account is the same workload to whoever checks the token and the default service account many namespaces still lean on turns into one shared identity. The IAM documentation also says a cluster re-created with the same name gets the same identifiers and therefore the same access. That helps blue/green cluster upgrades and it is the storage world all over again. LUN masking trusted the initiator name for years, so a host rebuilt with the same IQN saw its LUNs the moment it came back. Naming conventions for clusters, namespaces and service accounts just became access control. The cheapest first move on any cluster adopting this is a dedicated service account per workload, because under the default template that is the only thing separating two pods. https://docs.aws.amazon.com/eks/latest/userguide/pod-identity-workload-identity.html`,
+      pt: `O EKS Pod Identity agora pode entregar a cada pod sua própria identidade SPIFFE, com credenciais JWT e X.509 de curta duração que serviços fora da AWS conseguem verificar, em preview desde 1º de dezembro. A parte que vale ler duas vezes é do que essa identidade é feita. No template padrão, ela vem da Region, do nome do cluster, do namespace e da service account. Tudo isso são nomes, então todo pod sob uma mesma service account é o mesmo workload para quem valida o token, e a service account default em que muitos namespaces ainda se apoiam vira uma identidade compartilhada. A documentação do IAM também diz que um cluster recriado com o mesmo nome recebe os mesmos identificadores e, portanto, o mesmo acesso. Isso ajuda em upgrades de cluster blue/green e é o mundo de storage acontecendo de novo. O LUN masking confiou no nome do initiator por anos, então um host reconstruído com o mesmo IQN enxergava suas LUNs no momento em que voltava. Convenções de nomenclatura para clusters, namespaces e service accounts acabaram de virar controle de acesso. O primeiro passo mais barato em qualquer cluster que adotar isso é uma service account dedicada por workload, porque no template padrão essa é a única coisa separando dois pods. https://docs.aws.amazon.com/eks/latest/userguide/pod-identity-workload-identity.html`,
+    },
+  },
+  {
     slug: "falco-kyverno-ai-agent-containment-vs-remediation",
     date: "2026-12-01",
     title: {
