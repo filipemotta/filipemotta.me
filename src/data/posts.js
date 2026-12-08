@@ -28,6 +28,25 @@
  */
 const posts = [
   {
+    slug: "terraform-lock-file-remote-modules-pinning-hcsec-2026-64",
+    date: "2026-12-08",
+    title: {
+      en: "HCSEC-2026-64: HashiCorp's CI incident and why the Terraform lock file doesn't pin modules",
+      pt: "HCSEC-2026-64: o incidente no CI da HashiCorp e por que o lock file do Terraform não fixa módulos",
+    },
+    sourceUrl: "https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844",
+    sourceLabel: { en: "HashiCorp security bulletin HCSEC-2026-64", pt: "Boletim de segurança HCSEC-2026-64 da HashiCorp" },
+    tags: ["Terraform", "HashiCorp", "Supply Chain", "Security", "IaC"],
+    text: {
+      en: `HashiCorp published bulletin HCSEC-2026-64 after finding suspicious activity in its CI systems on December 5. The activity may have reached credentials used to build, sign and distribute its releases. HashiCorp says it has found no evidence that published releases were compromised. It is restricting new releases while it rotates credentials and asks users to temporarily avoid automated upgrades of Terraform and providers.
+
+The bulletin recommends committing .terraform.lock.hcl. That file only covers providers. The Terraform documentation says version selections for remote modules are not remembered, so each fresh terraform init resolves a constraint like ~> 5.0 to the newest matching module version. Pinning modules to an exact version or a commit closes that gap while the restriction is in place. https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844`,
+      pt: `A HashiCorp publicou o boletim HCSEC-2026-64 depois de encontrar atividade suspeita em seus sistemas de CI em 5 de dezembro. A atividade pode ter alcançado credenciais usadas para buildar, assinar e distribuir suas releases. A HashiCorp diz que não encontrou evidência de que releases publicadas tenham sido comprometidas. Ela está restringindo novas releases enquanto rotaciona credenciais e pede que os usuários evitem temporariamente upgrades automatizados do Terraform e dos providers.
+
+O boletim recomenda commitar o .terraform.lock.hcl. Esse arquivo cobre só os providers. A documentação do Terraform diz que as versões escolhidas para módulos remotos não são guardadas, então cada terraform init novo resolve uma constraint como ~> 5.0 para a versão mais recente do módulo que a atende. Fixar os módulos numa versão exata ou num commit fecha essa brecha enquanto a restrição estiver em vigor. https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844`,
+    },
+  },
+  {
     slug: "eks-pod-identity-spiffe-default-template-naming",
     date: "2026-12-03",
     title: {
