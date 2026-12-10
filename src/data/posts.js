@@ -28,6 +28,33 @@
  */
 const posts = [
   {
+    slug: "hcp-terraform-suspended-oidc-trust-policy-dynamic-credentials",
+    date: "2026-12-10",
+    title: {
+      en: "HCP Terraform is suspended: the OIDC trust policy you can still tighten on your side",
+      pt: "HCP Terraform suspenso: a trust policy OIDC que você ainda pode restringir do seu lado",
+    },
+    sourceUrl: "https://status.hashicorp.com/incidents/01M9DS6RZCX399J3JDHHHVJ65W",
+    sourceLabel: { en: "HashiCorp status page", pt: "Página de status da HashiCorp" },
+    tags: ["Terraform", "HCP Terraform", "HashiCorp", "OIDC", "AWS", "IAM", "Security"],
+    text: {
+      en: `Teams on HCP Terraform have no remote plan or apply today. On December 9 HashiCorp confirmed unauthorized access inside the HCP Terraform environment and suspended the service to contain it. There is no restoration date yet and no statement so far on whether customer data was touched. Self-managed Terraform and Vault are out of scope https://status.hashicorp.com/incidents/01M9DS6RZCX399J3JDHHHVJ65W
+
+What a team can do while HashiCorp investigates depends on how its runs reach the cloud. Static access keys stored as workspace variables live inside the suspended service, so rotating them on the cloud side is the only real move. Dynamic provider credentials work differently because the trust sits in your own account. For AWS it is an IAM OIDC identity provider for app.terraform.io plus a role trust policy that accepts its tokens. The credentials it hands out last for the length of a plan or apply.
+
+That trust policy is the control you can actually touch today. HashiCorp's documentation warns to check at minimum the audience and the organization name in the sub claim, which in its full form also carries project, workspace and run phase. A policy that checks only the audience accepts a token from any HCP Terraform organization. A wildcard on the run phase hands the plan the same role as the apply.
+
+Detaching that trust or narrowing it to one organization and workspace is an IAM change in your account, so it works while HCP Terraform is still down. When the service comes back, runs that lost the trust fail at role assumption, which is loud and easy to reverse.`,
+      pt: `Times no HCP Terraform estão sem plan ou apply remoto hoje. Em 9 de dezembro a HashiCorp confirmou acesso não autorizado dentro do ambiente do HCP Terraform e suspendeu o serviço para conter o problema. Ainda não há data de restabelecimento nem, até agora, posicionamento sobre se dados de clientes foram afetados. Terraform self-managed e Vault estão fora do escopo https://status.hashicorp.com/incidents/01M9DS6RZCX399J3JDHHHVJ65W
+
+O que um time pode fazer enquanto a HashiCorp investiga depende de como seus runs chegam à cloud. Access keys estáticas guardadas como variáveis de workspace vivem dentro do serviço suspenso, então rotacioná-las do lado da cloud é a única ação real. Dynamic provider credentials funcionam de outro jeito, porque a confiança fica na sua própria conta. Na AWS, isso é um IAM OIDC identity provider para app.terraform.io mais uma trust policy de role que aceita os tokens dele. As credenciais emitidas duram o tempo de um plan ou apply.
+
+Essa trust policy é o controle que você consegue mexer hoje. A documentação da HashiCorp alerta para validar no mínimo o audience e o nome da organização na claim sub, que na forma completa também traz project, workspace e run phase. Uma policy que valida só o audience aceita token de qualquer organização do HCP Terraform. Um wildcard no run phase dá ao plan a mesma role do apply.
+
+Remover essa confiança ou restringi-la a uma organização e um workspace é uma mudança de IAM na sua conta, então funciona mesmo com o HCP Terraform fora do ar. Quando o serviço voltar, os runs que perderam a confiança falham no assume role, o que é barulhento e fácil de reverter.`,
+    },
+  },
+  {
     slug: "terraform-lock-file-remote-modules-pinning-hcsec-2026-64",
     date: "2026-12-08",
     title: {
