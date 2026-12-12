@@ -28,6 +28,37 @@
  */
 const posts = [
   {
+    slug: "opentelemetry-ai-agent-workflows-open-spans-human-approval",
+    date: "2026-12-12",
+    title: {
+      en: "Tracing AI agent workflows with OpenTelemetry: the spans left open during human approval",
+      pt: "Tracing de workflows de agentes de IA com OpenTelemetry: os spans que ficam abertos durante a aprovação humana",
+    },
+    sourceUrl: "https://www.cncf.io/blog/2026/12/11/how-to-trace-multi-stage-ai-agent-workflows-with-opentelemetry/",
+    sourceLabel: { en: "CNCF blog", pt: "Blog da CNCF" },
+    tags: ["OpenTelemetry", "Observability", "AI Agents", "Jaeger", "CNCF"],
+    text: {
+      en: `OpenTelemetry SDKs only hand a span to the exporter after it ends. That small detail starts to matter once an AI agent workflow has a human approval step in the middle.
+
+CNCF published a tutorial yesterday that traces a plan, execute and review agent loop with OpenTelemetry, the Collector and Jaeger. Every stage attempt gets its own span. When review sends the code back, you see two execute spans marked attempt 1 and attempt 2 instead of one run that reports "complete" after quietly doing the work twice. A rejected review is recorded as a verdict plus a bounce event while a failed tool call is recorded as an error, so the two never look alike on a dashboard.
+
+The part worth reading twice is the human checkpoint. The sample runner can wait for an approval handler but has no persistence, timeout or resume. The authors state plainly that a long wait leaves the stage and workflow spans open.
+
+Put that next to how export works. The simple and batching span processors in the OpenTelemetry spec only pass finished spans to the exporter. While a run sits waiting for someone to approve, its root span and the open stage span are not in the backend at all. If the process restarts during that wait, they never arrive. The tool spans that did finish show up in Jaeger with a parent that doesn't exist.
+
+Their answer is to store the approval state and resume in a new trace linked to the original, reporting waiting time separately from tool execution. https://www.cncf.io/blog/2026/12/11/how-to-trace-multi-stage-ai-agent-workflows-with-opentelemetry/`,
+      pt: `Os SDKs do OpenTelemetry só entregam um span ao exporter depois que ele termina. Esse detalhe pequeno começa a importar quando um workflow de agente de IA tem uma etapa de aprovação humana no meio.
+
+A CNCF publicou ontem um tutorial que faz o tracing de um loop de agente plan, execute e review com OpenTelemetry, o Collector e o Jaeger. Cada tentativa de stage ganha seu próprio span. Quando o review devolve o código, você vê dois spans de execute marcados como attempt 1 e attempt 2, em vez de um único run que reporta "complete" depois de ter feito o trabalho duas vezes em silêncio. Um review rejeitado é registrado como um veredito mais um evento de bounce, enquanto uma tool call que falhou é registrada como erro, então os dois nunca se parecem num dashboard.
+
+A parte que vale ler duas vezes é o checkpoint humano. O runner de exemplo consegue esperar por um approval handler, mas não tem persistência, timeout nem resume. Os autores dizem claramente que uma espera longa deixa os spans do stage e do workflow abertos.
+
+Coloque isso ao lado de como o export funciona. Os span processors simple e batching da spec do OpenTelemetry só passam spans finalizados ao exporter. Enquanto um run fica esperando alguém aprovar, o root span e o span do stage aberto simplesmente não estão no backend. Se o processo reiniciar durante essa espera, eles nunca chegam. Os spans de tool que terminaram aparecem no Jaeger com um parent que não existe.
+
+A resposta deles é guardar o estado da aprovação e retomar num novo trace linkado ao original, reportando o tempo de espera separado da execução das tools. https://www.cncf.io/blog/2026/12/11/how-to-trace-multi-stage-ai-agent-workflows-with-opentelemetry/`,
+    },
+  },
+  {
     slug: "hcp-terraform-suspended-oidc-trust-policy-dynamic-credentials",
     date: "2026-12-10",
     title: {
