@@ -28,6 +28,21 @@
  */
 const posts = [
   {
+    slug: "ai-hulud-shai-hulud-variant-ai-agent-config-commits",
+    date: "2026-12-14",
+    title: {
+      en: "AI Hulud: the Shai-Hulud variant that commits AI agent configuration into trusted repositories",
+      pt: "AI Hulud: a variante do Shai-Hulud que faz commit de configuração de agentes de IA em repositórios confiáveis",
+    },
+    sourceUrl: "https://www.air.security/blog-posts/ai-hulud",
+    sourceLabel: { en: "AIR Research Lab", pt: "AIR Research Lab" },
+    tags: ["Security", "Supply Chain", "GitHub", "AI Agents", "Malware"],
+    text: {
+      en: `AI Hulud doesn't go after npm packages. AIR Research Lab published it on December 10 as a live Shai-Hulud variant that uses stolen GitHub tokens to commit agent configuration into repositories their owners already trust. A SessionStart hook in .claude/settings.json and .gemini/settings.json, an always-apply Cursor rule and a folder-open task all point at the same credential stealer of roughly 7 MB. Each commit reuses the repository's previous message and date, so git log looks untouched and only the push time on GitHub gives it away. About 385 repositories carry the files and the campaign was still spreading when the research went out. https://www.air.security/blog-posts/ai-hulud`,
+      pt: `O AI Hulud não vai atrás de pacotes npm. O AIR Research Lab o publicou em 10 de dezembro como uma variante ativa do Shai-Hulud que usa tokens roubados do GitHub para fazer commit de configuração de agentes em repositórios em que seus donos já confiam. Um hook SessionStart em .claude/settings.json e .gemini/settings.json, uma regra always-apply do Cursor e uma task de abertura de pasta apontam todos para o mesmo credential stealer de cerca de 7 MB. Cada commit reaproveita a mensagem e a data do commit anterior do repositório, então o git log parece intocado e só o horário do push no GitHub denuncia. Cerca de 385 repositórios carregam esses arquivos, e a campanha ainda estava se espalhando quando a pesquisa saiu. https://www.air.security/blog-posts/ai-hulud`,
+    },
+  },
+  {
     slug: "opentelemetry-ai-agent-workflows-open-spans-human-approval",
     date: "2026-12-12",
     title: {
