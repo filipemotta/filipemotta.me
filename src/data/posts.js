@@ -28,6 +28,29 @@
  */
 const posts = [
   {
+    slug: "eks-eventbridge-cluster-lifecycle-managed-update-events",
+    date: "2026-12-16",
+    title: {
+      en: "EKS cluster lifecycle and managed update events in EventBridge: the split that matters",
+      pt: "Eventos de ciclo de vida e de managed update do EKS no EventBridge: a divisão que importa",
+    },
+    sourceUrl: "https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-eks-event-notifications-eventbridge/",
+    sourceLabel: { en: "AWS What's New", pt: "AWS What's New" },
+    tags: ["AWS", "EKS", "EventBridge", "Kubernetes", "Observability"],
+    text: {
+      en: `Until this week, finding out that EKS had moved a cluster to a new platform version meant polling the API or spotting it in ListUpdates after the fact. Since December 14 EKS publishes cluster lifecycle and managed update events to EventBridge at no extra cost, so a rule can page the owning team or drop the change into the incident timeline next to the application deploys. https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-eks-event-notifications-eventbridge/
+
+The user guide splits these into two families and that split matters more than the launch post suggests. Forced Kubernetes version upgrades at the end of standard or extended support do not emit EKS Cluster Update events even though they show up in ListUpdates. They come as EKS Managed Update events with updateType VersionUpdate, so a rule that only matches cluster updates stays silent for exactly the upgrade nobody scheduled.
+
+Failures need their own route too. If a managed update fails because of something in your account, such as a subnet that no longer exists, the event message carries that error and AWS waits for you to fix it before retrying. The retry is a new update with a new updateId and nothing links it to the failed one, so matching them by cluster ARN, updateType and targetVersion is the consumer's job. A subnet deleted months ago can now hold a platform update back until someone reads that message.`,
+      pt: `Até esta semana, descobrir que o EKS tinha movido um cluster para uma nova platform version significava fazer polling na API ou perceber isso no ListUpdates depois do fato. Desde 14 de dezembro o EKS publica eventos de ciclo de vida do cluster e de managed update no EventBridge sem custo extra, então uma regra pode acionar o time responsável ou jogar a mudança na timeline do incidente ao lado dos deploys da aplicação. https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-eks-event-notifications-eventbridge/
+
+O user guide divide esses eventos em duas famílias, e essa divisão importa mais do que o post de lançamento sugere. Upgrades forçados de versão do Kubernetes no fim do suporte standard ou estendido não emitem eventos EKS Cluster Update, mesmo aparecendo no ListUpdates. Eles chegam como eventos EKS Managed Update com updateType VersionUpdate, então uma regra que só casa com cluster updates fica em silêncio justamente no upgrade que ninguém agendou.
+
+Falhas também precisam de uma rota própria. Se um managed update falha por causa de algo na sua conta, como uma subnet que não existe mais, a mensagem do evento traz esse erro e a AWS espera você corrigir antes de tentar de novo. A nova tentativa é um novo update com um novo updateId, e nada o liga ao que falhou, então correlacioná-los por ARN do cluster, updateType e targetVersion é trabalho de quem consome os eventos. Uma subnet apagada meses atrás agora pode segurar um platform update até alguém ler essa mensagem.`,
+    },
+  },
+  {
     slug: "ai-hulud-shai-hulud-variant-ai-agent-config-commits",
     date: "2026-12-14",
     title: {
