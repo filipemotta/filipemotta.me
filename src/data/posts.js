@@ -28,6 +28,29 @@
  */
 const posts = [
   {
+    slug: "amazon-vpc-security-group-per-group-rule-limits",
+    date: "2026-12-22",
+    title: {
+      en: "Amazon VPC per security group rule limits: sizing each group for its prefix lists",
+      pt: "Limites de regras por security group no Amazon VPC: dimensionar cada grupo para suas prefix lists",
+    },
+    sourceUrl: "https://aws.amazon.com/about-aws/whats-new/2026/12/custom-rule-limits/",
+    sourceLabel: { en: "AWS What's New", pt: "AWS What's New" },
+    tags: ["AWS", "VPC", "Security Groups", "Networking"],
+    text: {
+      en: `Amazon VPC now lets you set the maximum number of inbound or outbound rules on each security group individually, announced December 21. Until now that limit lived at the account level, applied to every group and counted against the per network interface quota. One group with a long rule list meant raising the limit everywhere and accepting fewer security groups on each interface.
+
+With a per group limit you size each group for what it needs and can attach up to 16 groups to a network interface. What decides the number is how rules are counted. A rule that references a customer-managed prefix list counts as the maximum size of the list and not its current entries. A rule that references an AWS-managed prefix list counts as its weight. A list with a maximum of 20 uses 20 rules regardless of how many entries it holds.
+
+So the cap on a group has to leave room for the maximum size of every prefix list it references. You set the limit when you create the group or change it later through the AWS CLI or SDKs. It is free in all Regions. https://aws.amazon.com/about-aws/whats-new/2026/12/custom-rule-limits/`,
+      pt: `O Amazon VPC agora permite definir individualmente o número máximo de regras de entrada ou de saída em cada security group, anunciado em 21 de dezembro. Até agora esse limite ficava no nível da conta, valia para todos os grupos e contava contra a cota por interface de rede. Um grupo com uma lista longa de regras significava aumentar o limite em todos e aceitar menos security groups em cada interface.
+
+Com um limite por grupo, você dimensiona cada grupo para o que ele precisa e pode anexar até 16 grupos a uma interface de rede. O que decide o número é como as regras são contadas. Uma regra que referencia uma prefix list gerenciada pelo cliente conta como o tamanho máximo da lista, e não como as entradas atuais. Uma regra que referencia uma prefix list gerenciada pela AWS conta como o peso dela. Uma lista com máximo de 20 usa 20 regras, independentemente de quantas entradas ela tenha.
+
+Então o teto de um grupo precisa deixar espaço para o tamanho máximo de cada prefix list que ele referencia. Você define o limite ao criar o grupo ou o altera depois pela AWS CLI ou pelos SDKs. É gratuito em todas as Regions. https://aws.amazon.com/about-aws/whats-new/2026/12/custom-rule-limits/`,
+    },
+  },
+  {
     slug: "eks-eventbridge-cluster-lifecycle-managed-update-events",
     date: "2026-12-16",
     title: {
